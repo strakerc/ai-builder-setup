@@ -828,6 +828,18 @@ want isn't there, it isn't reachable.
    Updates still download and install; only the restart waits until you do
    it yourself. Settings → Windows Update will now say *"Some settings are
    managed by your organization"* — that's this policy, and it's expected.
+
+   To check it took, from any shell:
+
+   ```bash
+   reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
+   ```
+
+   The output should list `NoAutoRebootWithLoggedOnUsers    REG_DWORD    0x1`.
+   No `/v` flag on purpose: Git Bash rewrites `/v` into a path and `reg`
+   fails with *"Invalid syntax"*. Listing the whole key sidesteps that and
+   works the same in PowerShell and cmd.
+
    Two limits:
 
    - It only holds while you're **signed in**. A locked screen counts; signing
@@ -1549,8 +1561,9 @@ left out of the count above since OpenCode is optional.
 If you set up Part 8 on a desktop, `powercfg /devicequery wake_armed` should
 list the Ethernet adapter and `powercfg /a` should show `Standby (S3)` as
 available. Also optional. If you set the Windows Update restart policy,
-`(Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU').NoAutoRebootWithLoggedOnUsers`
-should print `1`.
+`reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"`
+should list `NoAutoRebootWithLoggedOnUsers` as `0x1`. That form works in
+Git Bash too; a `/v` flag does not (see Part 8, step 4).
 
 ShareX has no CLI check — open it from the Start menu and confirm the tray
 icon appears.
