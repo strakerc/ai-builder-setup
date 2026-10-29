@@ -813,47 +813,38 @@ want isn't there, it isn't reachable.
    ```
 
    Put it back when you're home (`powercfg /change standby-timeout-ac 30`).
-4. Stop Windows Update from restarting the PC on its own. By default it
-   installs updates in the background and then restarts outside **active
-   hours**, which max out at 18 hours a day. Any trip longer than that leaves
-   a window where it can reboot and take every session with it, and nothing
-   tells you until the phone says *"Can't reach your computer"*.
+4. Pause Windows Update: Settings → Windows Update → *Pause updates*, for at
+   least as long as you'll be away. By default it installs updates in the
+   background and then restarts outside **active hours**, which max out at 18
+   hours a day. Any trip longer than that leaves a window where it can reboot
+   and take every session with it, and nothing tells you until the phone says
+   *"Can't reach your computer"*.
 
-   This is a one-time setting, not a per-trip one. From an elevated prompt:
+   While paused, nothing installs, so nothing needs a restart. It resumes on
+   its own when the pause runs out. Pausing is capped at five weeks, and once
+   it lapses Windows installs what's pending before it lets you pause again.
 
-   ```powershell
-   reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v NoAutoRebootWithLoggedOnUsers /t REG_DWORD /d 1 /f
-   ```
+   Pausing is the only control here that has held. Don't count on the
+   `NoAutoRebootWithLoggedOnUsers` policy instead: on 29 Oct 2026 this PC
+   restarted itself at 3:08 AM to finish a cumulative update, with the policy
+   set to `1`, on Windows 11 Pro, with a user signed in the whole time. The
+   likely reason is that it's a legacy setting that belongs with the
+   *Configure Automatic Updates* policy, which wasn't set, and the current
+   update service ignores it on its own. That cause is unconfirmed.
 
-   Updates still download and install; only the restart waits until you do
-   it yourself. Settings → Windows Update will now say *"Some settings are
-   managed by your organization"* — that's this policy, and it's expected.
-
-   To check it took, from any shell:
+   If you set the policy earlier, it's harmless, but it's why Settings →
+   Windows Update says *"Some settings are managed by your organization"*. To
+   see whether it's there, from any shell:
 
    ```bash
    reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
    ```
 
-   The output should list `NoAutoRebootWithLoggedOnUsers    REG_DWORD    0x1`.
    No `/v` flag on purpose: Git Bash rewrites `/v` into a path and `reg`
    fails with *"Invalid syntax"*. Listing the whole key sidesteps that and
    works the same in PowerShell and cmd.
 
-   Two limits:
-
-   - It only holds while you're **signed in**. A locked screen counts; signing
-     out doesn't. Lock the PC (Win+L) when you leave, don't sign out.
-   - Microsoft documents it for Pro, Enterprise and Education. Windows Home
-     may ignore it.
-
-   So for a trip, also **pause updates**: Settings → Windows Update → *Pause
-   updates*, for at least as long as you'll be away. Nothing installs, so
-   nothing needs a restart, and it covers Home too. It resumes on its own
-   when the pause runs out. Pausing is capped at five weeks, and once it
-   lapses Windows installs what's pending before it lets you pause again.
-
-   To undo the policy (elevated):
+   To remove it (elevated):
 
    ```powershell
    reg delete "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU" /v NoAutoRebootWithLoggedOnUsers /f
@@ -1525,7 +1516,7 @@ That lasts until the shell closes and changes nothing permanent.
 | `opencode` not recognized right after `winget install` | Same stale-PATH issue as `gh` | Fully restart Terminal, then re-verify |
 | `opencode auth login` hangs or does nothing | Run from Claude Code or another non-interactive shell | Run it yourself in a real terminal tab |
 | Phone/web shows "Can't reach your computer" for one session while the PC is on | That session has no live process — a reboot killed it, or it hasn't been opened since | Open it on the PC, or ask a live session to send it a message (Part 8) |
-| Every session went dead overnight while you were away | Windows Update installed something and restarted outside active hours | Set `NoAutoRebootWithLoggedOnUsers` and pause updates before a trip (Part 8, *Before you leave the house*, step 4) |
+| Every session went dead overnight while you were away | Windows Update installed something and restarted outside active hours | Pause updates before a trip (Part 8, *Before you leave the house*, step 4). `NoAutoRebootWithLoggedOnUsers` alone did not stop it |
 | PC went to sleep during a trip despite being "left on" | High Performance plan still sleeps after 15 min on AC | `powercfg /change standby-timeout-ac 0` |
 | Wake-on-LAN: packet never reaches the PC | Mesh router (eero) drops the subnet broadcast to wired clients | Address the packet to the PC's reserved IP, not `x.x.x.255` (Part 8, step 7) |
 | Sleep looks like it lasts 1 second in Event Viewer | Kernel-Power resume event is stamped with the pre-sleep clock | Use `powercfg /lastwake` and Power-Troubleshooter instead |
@@ -1560,10 +1551,7 @@ left out of the count above since OpenCode is optional.
 
 If you set up Part 8 on a desktop, `powercfg /devicequery wake_armed` should
 list the Ethernet adapter and `powercfg /a` should show `Standby (S3)` as
-available. Also optional. If you set the Windows Update restart policy,
-`reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"`
-should list `NoAutoRebootWithLoggedOnUsers` as `0x1`. That form works in
-Git Bash too; a `/v` flag does not (see Part 8, step 4).
+available. Also optional.
 
 ShareX has no CLI check — open it from the Start menu and confirm the tray
 icon appears.
