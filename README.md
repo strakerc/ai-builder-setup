@@ -298,6 +298,58 @@ All three should report the version you installed. Use `python -m pip
 install ...` rather than bare `pip`, so packages always go to the Python you
 just checked.
 
+### A text editor for Markdown: VS Code
+
+Notepad opens `.md` files as plain text with no preview, and it's what the
+rest of this guide falls back to. For reading and editing Markdown, install
+**Visual Studio Code**. It's free, previews Markdown out of the box, and it's
+the editor Claude Code's IDE extension runs in:
+
+```powershell
+winget install -e --id Microsoft.VisualStudioCode --override '/VERYSILENT /SP- /MERGETASKS="!runcode,addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath"'
+```
+
+The `--override` string is what ticks the installer's checkboxes, including
+**Add to PATH** (`addtopath`), so `code` works from the terminal. It also adds
+*Open with Code* to the Explorer right-click menu and registers VS Code for
+the file types it supports. `!runcode` stops it from opening when the install
+finishes. The `/VERYSILENT /SP-` part is needed because `--override` replaces
+winget's own silent flags. It's a per-user install into
+`%LOCALAPPDATA%\Programs\Microsoft VS Code\`, with no admin prompt.
+
+**Close and reopen your terminal**, then check that its `bin` folder made it
+onto the user PATH:
+
+```powershell
+([Environment]::GetEnvironmentVariable('PATH','User') -split ';') -match 'VS Code'
+```
+
+It should print `...\Programs\Microsoft VS Code\bin`. If it prints nothing,
+add it the same way as Part 1:
+
+```powershell
+$p = [Environment]::GetEnvironmentVariable('PATH','User')
+[Environment]::SetEnvironmentVariable('PATH', "$p;$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin", 'User')
+```
+
+Verify, in a new terminal:
+
+```powershell
+code --version
+code README.md
+```
+
+To preview Markdown, open a `.md` file and press **Ctrl+Shift+V** for a
+rendered tab, or **Ctrl+K** then **V** for a preview beside the source that
+scrolls with it.
+
+**Optional: Notepad++** for quick edits. It starts instantly and handles huge
+files, but it has no Markdown preview without a plugin:
+
+```powershell
+winget install -e --id Notepad++.Notepad++
+```
+
 ### Oh My Posh
 
 ```powershell
@@ -1703,6 +1755,7 @@ That lasts until the shell closes and changes nothing permanent.
 | `wrangler` runs in one repo, not found in another | It is a devDependency, not a global install | `npm install --save-dev wrangler` in that repo |
 | Typing `python` opens the Microsoft Store, or prints nothing | Windows's App execution alias for `python.exe` is ahead of the real install on PATH | Settings → Apps → Advanced app settings → App execution aliases: turn off python.exe and python3.exe (Prerequisites, *Python*) |
 | `winget` not recognized | App Installer missing or out of date | Install or update App Installer from the Microsoft Store |
+| `code` not recognized after installing VS Code | Installed without the Add to PATH task, or the terminal predates the PATH change | Reopen the terminal; if still missing, add `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin` to User PATH (Prerequisites, *A text editor for Markdown*) |
 | `gh` not recognized right after `winget install` | Every process in the chain predates the machine-PATH update | Fully restart Terminal **and** the Claude Code app — don't add a duplicate PATH entry |
 | Setup works in one tab but not another | The two-PowerShell trap | Do it in both |
 | `opencode` not recognized right after `winget install` | Same stale-PATH issue as `gh` | Fully restart Terminal, then re-verify |
@@ -1732,6 +1785,7 @@ claude --version
 oh-my-posh --version
 node --version                      # npm and npx come with it
 python --version                    # the real one, not the Store alias
+code --version                      # VS Code is on PATH
 gh auth status                      # gh installed and logged in
 git config --global user.email      # the noreply address, not a real one
 (vim --version)[0]                  # on PATH in this shell
