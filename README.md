@@ -31,7 +31,7 @@ the trap that makes this take an hour instead of ten minutes.
 
 **Every install and sign-in runs on the user's own Windows PC, in their own
 terminal. Never in Claude's cloud sandbox.** That covers `winget`, `npm` and
-`npx`, `gh` and `gh auth login`, `git config`, `wrangler login`, the Claude
+`npx`, Python and `pip`, `gh` and `gh auth login`, `git config`, `wrangler login`, the Claude
 Code installer, and anything else in this guide. A Claude session started from
 claude.ai, the phone app or the web runs in a Linux container in the cloud.
 Anything installed or logged in there vanishes with the container and changes
@@ -70,6 +70,23 @@ Two conventions carry over once you are on the PC:
 ## Prerequisites
 
 Install these first. Skip any you already have.
+
+### winget, not Homebrew
+
+The Mac guide starts by installing Homebrew. **Windows doesn't need it, and
+Homebrew doesn't run on Windows anyway** (only inside WSL, which this guide
+doesn't use). Its job is done by **winget**, the package manager built into
+Windows 11 and current Windows 10. Every install below is a `winget install`
+line, the same way the Mac guide uses `brew install`.
+
+Check that it's there:
+
+```powershell
+winget --version
+```
+
+If that prints "not recognized", install or update **App Installer** from the
+Microsoft Store, which is what ships winget, then open a new terminal.
 
 ### Windows Terminal
 
@@ -223,6 +240,63 @@ with *"running scripts is disabled on this system"* — while `node` itself keep
 working, which makes it look like an npm problem. Calling `npm.cmd` and
 `npx.cmd` sidesteps the `.ps1` shims entirely, so Claude uses those on Windows
 and they're the safe thing to tell anyone to type.
+
+### Python
+
+Find the newest Python 3 that winget offers, then install that one:
+
+```powershell
+winget search --id Python.Python.3
+winget install --id Python.Python.3.13 -e
+```
+
+Replace `3.13` with the newest version number the search lists. This is a
+per-user install into `%LOCALAPPDATA%\Programs\Python\Python3xx\`, with no
+admin prompt. It also installs the **`py` launcher**, which always finds the
+installed Python even when PATH is wrong.
+
+**Close and reopen your terminal**, then check PATH. Both the Python folder
+and its `Scripts` folder (where `pip` lives) should be on the **user** PATH:
+
+```powershell
+([Environment]::GetEnvironmentVariable('PATH','User') -split ';') -match 'Python'
+```
+
+If that prints nothing, add both, the same way as Part 1. The `py` launcher
+reports where the newest install lives:
+
+```powershell
+$py = py -c "import os, sys; print(os.path.dirname(sys.executable))"
+$p  = [Environment]::GetEnvironmentVariable('PATH','User')
+[Environment]::SetEnvironmentVariable('PATH', "$p;$py;$py\Scripts", 'User')
+```
+
+Then reopen the terminal again.
+
+**The Microsoft Store trap.** Windows ships fake `python.exe` and
+`python3.exe` in `%LOCALAPPDATA%\Microsoft\WindowsApps` that open the Store
+instead of running anything. If typing `python` opens the Store or prints
+nothing, see which one wins:
+
+```powershell
+Get-Command python -All | Select-Object -ExpandProperty Source
+```
+
+If the first line is under `WindowsApps`, turn the fakes off: Settings → Apps
+→ Advanced app settings → **App execution aliases**, then switch off
+**python.exe** and **python3.exe**.
+
+Verify:
+
+```powershell
+python --version
+py --version
+python -m pip --version
+```
+
+All three should report the version you installed. Use `python -m pip
+install ...` rather than bare `pip`, so packages always go to the Python you
+just checked.
 
 ### Oh My Posh
 
@@ -1627,6 +1701,8 @@ That lasts until the shell closes and changes nothing permanent.
 | Claude says it installed `npm` or `gh`, but the PC doesn't have it | Claude ran the install in its own cloud sandbox, not on the PC | Check the shell first (*Install on the PC, not in the cloud*, near the top), then re-run on the PC |
 | `npx wrangler login` never returns, though the browser said success | Firewall prompt for Node dismissed, so the local callback cannot land | Allow `node.exe` through Windows Defender Firewall, re-run |
 | `wrangler` runs in one repo, not found in another | It is a devDependency, not a global install | `npm install --save-dev wrangler` in that repo |
+| Typing `python` opens the Microsoft Store, or prints nothing | Windows's App execution alias for `python.exe` is ahead of the real install on PATH | Settings → Apps → Advanced app settings → App execution aliases: turn off python.exe and python3.exe (Prerequisites, *Python*) |
+| `winget` not recognized | App Installer missing or out of date | Install or update App Installer from the Microsoft Store |
 | `gh` not recognized right after `winget install` | Every process in the chain predates the machine-PATH update | Fully restart Terminal **and** the Claude Code app — don't add a duplicate PATH entry |
 | Setup works in one tab but not another | The two-PowerShell trap | Do it in both |
 | `opencode` not recognized right after `winget install` | Same stale-PATH issue as `gh` | Fully restart Terminal, then re-verify |
@@ -1655,13 +1731,14 @@ Get-ExecutionPolicy -Scope CurrentUser
 claude --version
 oh-my-posh --version
 node --version                      # npm and npx come with it
+python --version                    # the real one, not the Store alias
 gh auth status                      # gh installed and logged in
 git config --global user.email      # the noreply address, not a real one
 (vim --version)[0]                  # on PATH in this shell
 (less --version)[0]                 # shim resolves
 ```
 
-If all ten look right in both 5.1 and 7, you're done.
+If every line looks right in both 5.1 and 7, you're done.
 
 If you also set up Part 7, `opencode --version` is the equivalent check —
 left out of the count above since OpenCode is optional.
