@@ -27,6 +27,44 @@ the trap that makes this take an hour instead of ten minutes.
   paste, an Authorize button to click). Do the GitHub CLI login and the Git
   identity step during onboarding, not later when a push fails.
 
+### If Claude is running this setup: install on the PC, not in the cloud
+
+**Every install and sign-in runs on the user's own Windows PC, in their own
+terminal. Never in Claude's cloud sandbox.** That covers `winget`, `npm` and
+`npx`, `gh` and `gh auth login`, `git config`, `wrangler login`, the Claude
+Code installer, and anything else in this guide. A Claude session started from
+claude.ai, the phone app or the web runs in a Linux container in the cloud.
+Anything installed or logged in there vanishes with the container and changes
+nothing on the PC. It has happened: one session installed npm and gh in its
+sandbox, reported them done, and then had to install both again on the PC.
+
+**Check where you are before the first install.** Run this in the shell you
+are about to use:
+
+```powershell
+[Environment]::OSVersion.VersionString   # must start with "Microsoft Windows"
+$env:USERPROFILE                         # must be C:\Users\<their name>
+```
+
+From Git Bash, the equivalent is `uname -s` (it prints `MINGW64_NT-...` on the
+PC) and `echo "$USERPROFILE"` (a `C:\Users\...` path). If you see `Linux`,
+`Unix`, or a home like `/root` or `/home/user`, you are in the sandbox. Stop
+and don't install anything there. Reach the PC instead: start a Remote Control
+session on it, or use a session opened in the desktop app on the PC. If
+neither is possible, give the user the commands to paste into their own
+terminal.
+
+Two conventions carry over once you are on the PC:
+
+- **Call `npm.cmd` and `npx.cmd`, not bare `npm` and `npx`.** In PowerShell
+  the bare names resolve to `npm.ps1` and `npx.ps1`, which the execution
+  policy blocks until Part 2 Step 2 is done (see Node.js below). The `.cmd`
+  shims work either way. Tell the user the same when they type npm commands
+  themselves.
+- **Inside the Claude desktop app, go through PowerShell 7** for anything that
+  writes to `%APPDATA%`. The app's own shells are sandboxed too (see the note
+  under GitHub CLI).
+
 ---
 
 ## Prerequisites
@@ -182,7 +220,9 @@ One thing to know now, because it surfaces later as a baffling error: `npm` and
 `npx` resolve to **`npm.ps1` and `npx.ps1`**, PowerShell shims. If you skip
 Part 2 Step 2, they're blocked by the execution policy and every `npx` call dies
 with *"running scripts is disabled on this system"* — while `node` itself keeps
-working, which makes it look like an npm problem.
+working, which makes it look like an npm problem. Calling `npm.cmd` and
+`npx.cmd` sidesteps the `.ps1` shims entirely, so Claude uses those on Windows
+and they're the safe thing to tell anyone to type.
 
 ### Oh My Posh
 
@@ -1583,7 +1623,8 @@ That lasts until the shell closes and changes nothing permanent.
 | `less` not recognized | Git's `usr\bin` is off PATH by design | Use the `less.cmd` shim in `.local\bin` |
 | less says "terminal is not fully functional" | `TERM` unset outside Git Bash | The shim sets it — check you are calling the shim, not `less.exe` directly |
 | NERDTree: `3 Invalid file(s): NTUSER.DAT, ntuser.dat.LOG1, ntuser.dat.LOG2` | Vim was opened in `C:\Users\you`, where NERDTree cannot stat the locked registry hive | Cosmetic. Open Vim in a project folder instead |
-| `npx` says "running scripts is disabled on this system" while `node` works | npm resolves to `npx.ps1`, blocked by the execution policy | Part 2 Step 2: set `RemoteSigned` |
+| `npx` says "running scripts is disabled on this system" while `node` works | npm resolves to `npx.ps1`, blocked by the execution policy | Use `npx.cmd` / `npm.cmd`, or Part 2 Step 2: set `RemoteSigned` |
+| Claude says it installed `npm` or `gh`, but the PC doesn't have it | Claude ran the install in its own cloud sandbox, not on the PC | Check the shell first (*Install on the PC, not in the cloud*, near the top), then re-run on the PC |
 | `npx wrangler login` never returns, though the browser said success | Firewall prompt for Node dismissed, so the local callback cannot land | Allow `node.exe` through Windows Defender Firewall, re-run |
 | `wrangler` runs in one repo, not found in another | It is a devDependency, not a global install | `npm install --save-dev wrangler` in that repo |
 | `gh` not recognized right after `winget install` | Every process in the chain predates the machine-PATH update | Fully restart Terminal **and** the Claude Code app — don't add a duplicate PATH entry |
