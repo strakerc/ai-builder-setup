@@ -21,6 +21,11 @@ the trap that makes this take an hour instead of ten minutes.
 - Written against Claude Code v2.1.x. Version-specific notes are flagged inline.
 - **Part 8 is for the home desktop only.** On a laptop or any other new
   Windows machine, stop after Part 7 and run the sanity checklist.
+- **If Claude is running this setup for someone**, Claude runs every command
+  itself, including the logins (`gh auth login`, `wrangler login`): start them
+  with the flags given, and hand the user only the browser step (a code to
+  paste, an Authorize button to click). Do the GitHub CLI login and the Git
+  identity step during onboarding, not later when a push fails.
 
 ---
 
@@ -76,23 +81,32 @@ see [Why a PATH change doesn't take effect](#why-a-path-change-doesnt-take-effec
 below. Adding a second copy at user scope fixes nothing and leaves you with a
 duplicate.
 
-Then, in that **new** terminal:
+Then log in. Pass every answer as a flag so no prompt is left to answer:
 
 ```powershell
-gh auth login
+gh auth login --hostname github.com --git-protocol https --web
+gh auth setup-git
 ```
 
-Answer **GitHub.com** → **HTTPS** → **Y** to authenticate Git with your GitHub
-credentials → **Login with a web browser**. Copy the one-time code it prints,
-press Enter, paste the code in the browser tab that opens.
+`--web` prints a one-time code (and copies it to the clipboard) and points at
+<https://github.com/login/device>. Open that page, paste the code, click
+**Authorize**. `gh auth setup-git` then registers `gh` as Git's credential
+helper, so `git push` stops prompting and you never store a personal access
+token in a config file.
 
-The third answer is the one worth getting right — saying yes registers `gh` as
-Git's credential helper, so `git push` stops prompting and you never store a
-personal access token in a config file.
-
-`gh auth login` is interactive. It can't be run through Claude Code, the VS Code
-extension, or any non-interactive shell — the prompts hit EOF and it fails or
-hangs. Run it yourself in a real terminal tab, once.
+> **If Claude is doing this setup, Claude runs these commands — don't hand
+> them to the user.** With the flags above nothing is interactive. Start
+> `gh auth login` in the background, read the one-time code from its output,
+> and give the user the code and the link; their only job is to click
+> Authorize. Run `gh auth setup-git` once the login finishes, then do the Git
+> identity step below. Skipping this during onboarding is exactly what leads
+> to a failed first push later.
+>
+> Running inside the **Claude desktop app**, its shells are sandboxed: writes
+> to `%APPDATA%` land in the app's private copy, invisible to the user's own
+> terminals. Run `gh auth login`, `npm install -g` and `wrangler login` through
+> PowerShell 7 (`pwsh -NoProfile -File <script>`) so they reach the real
+> `%APPDATA%`.
 
 Verify with `gh auth status`. It reports the account, the protocol, and where
 the token is kept — on Windows that's `keyring`, meaning Windows Credential
@@ -102,6 +116,53 @@ knowing.)
 
 Claude Code uses `gh` for anything GitHub-side — PRs, issues, releases — so
 without this step it can commit locally but can't open a PR.
+
+### Git identity and the private (noreply) email
+
+Every commit records a name and an email, and GitHub publishes that email with
+the commit. Use GitHub's **noreply** address instead of a real one. Whoever is
+being set up (it may not be the person who wrote this guide), walk them through
+it:
+
+1. **Turn on email privacy.** Have them open
+   <https://github.com/settings/emails> and tick both **Keep my email
+   addresses private** and **Block command line pushes that expose my email**.
+2. **Look up their noreply address.** Once `gh` is logged in:
+
+   ```powershell
+   gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"'
+   ```
+
+   It prints something like `12345678+octocat@users.noreply.github.com`. The
+   same address is shown on the emails page under the privacy checkbox.
+3. **Set the identity**, with the name they want on their commits:
+
+   ```powershell
+   git config --global user.name "Their Name"
+   git config --global user.email "<the noreply address from step 2>"
+   ```
+
+4. **Verify:**
+
+   ```powershell
+   git config --global user.name
+   git config --global user.email
+   gh auth status
+   ```
+
+**If a push fails with `GH007: Your push would publish a private email
+address`**, it's step 2's setting working as intended: the commit was made
+with their real email. Fix the identity (step 3), then rewrite the commit's
+author and push again:
+
+```powershell
+git commit --amend --reset-author --no-edit
+git push
+```
+
+For more than one unpushed commit, run
+`git rebase -r <last-pushed-commit> --exec "git commit --amend --reset-author --no-edit"`
+before pushing.
 
 ### Node.js
 
@@ -625,8 +686,10 @@ forever. Allow it; private networks is enough. If you already dismissed it, add
 `node.exe` under Windows Security → Firewall & network protection → Allow an app
 through firewall, then run the command again.
 
-Like `gh auth login`, this is interactive. It can't be driven from Claude Code
-or any non-interactive shell — run it yourself in a real terminal tab.
+It needs no typed answers, only the click in the browser, so Claude can run it
+for the user: start it in the background and tell them to approve the page that
+opens. From the Claude desktop app, run it through PowerShell 7 so the token
+lands in the real `%APPDATA%` (see the sandbox note under GitHub CLI).
 
 Verify with:
 
@@ -731,9 +794,9 @@ writes credentials to `~/.local/share/opencode/auth.json` — on Windows that
 resolves under `%USERPROFILE%\.local\share\opencode\auth.json`, the same
 `~`-under-`HOME` resolution Vim uses in Part 4.
 
-Like `gh auth login` and `wrangler login`, this is interactive and opens a
-browser — run it in a real terminal tab, not from inside Claude Code or
-another non-interactive shell.
+Unlike `gh auth login --web` and `wrangler login`, this one prompts for
+answers in the terminal and opens a browser, so run it in a real terminal tab,
+not from inside Claude Code or another non-interactive shell.
 
 **If you plan to authenticate with an existing Claude Pro/Max subscription**
 rather than a separate Anthropic API key: OpenCode's own docs note that
@@ -1512,7 +1575,8 @@ That lasts until the shell closes and changes nothing permanent.
 | Font set but glyphs still boxes | Terminal didn't restart, or set on wrong profile | Fully quit Terminal; set on Defaults |
 | `claude` not recognized | `.local\bin` not on PATH | Add it, then reopen terminal |
 | `oh-my-posh` not recognized in PowerShell 7 only | Installed via `Install-Module` (5.1-scoped path) | Reinstall with winget |
-| `gh auth login` hangs or exits immediately | Run from Claude Code or another non-interactive shell | Run it yourself in a real terminal tab |
+| `gh auth login` hangs or exits immediately | Run without flags from Claude Code or another non-interactive shell, so a prompt hit EOF | `gh auth login --hostname github.com --git-protocol https --web`, then `gh auth setup-git` |
+| Push fails with `GH007: Your push would publish a private email address` | Commit made with a real email while GitHub email privacy is on | Set `user.email` to the noreply address, `git commit --amend --reset-author --no-edit`, push (Prerequisites, *Git identity*) |
 | `git push` keeps asking for a password | Declined the credential-helper prompt during `gh auth login` | Re-run `gh auth login` and answer **Y** |
 | `vim` works in a Git Bash tab, "not recognized" in PowerShell | Git Bash has its own Vim; the winget one is not on PATH | Add `%LOCALAPPDATA%\Programs\Vim` to User PATH |
 | Vimrc edits have no effect | A `_vimrc` in your home folder shadows `.vimrc` on Windows | Delete `$env:USERPROFILE\_vimrc` |
@@ -1551,6 +1615,7 @@ claude --version
 oh-my-posh --version
 node --version                      # npm and npx come with it
 gh auth status                      # gh installed and logged in
+git config --global user.email      # the noreply address, not a real one
 (vim --version)[0]                  # on PATH in this shell
 (less --version)[0]                 # shim resolves
 ```
