@@ -19,6 +19,8 @@ the trap that makes this take an hour instead of ten minutes.
   across machines — worth knowing before you put anything machine-specific in a
   profile. `$PROFILE` resolves correctly either way.
 - Written against Claude Code v2.1.x. Version-specific notes are flagged inline.
+- **Part 8 is for the home desktop only.** On a laptop or any other new
+  Windows machine, stop after Part 7 and run the sanity checklist.
 
 ---
 
@@ -752,7 +754,16 @@ file alongside it.
 
 ---
 
-## Part 8: Reaching the PC while you're away (optional)
+## Part 8: Reaching the PC while you're away (desktop only — skip on other machines)
+
+> **Skip this whole part on a laptop or any new Windows machine that isn't
+> the main desktop.** Everything below — keeping sessions alive while you're
+> away, Remote Desktop, Wake-on-LAN, port forwarding, DuckDNS, power and
+> Windows Update changes, and the wired-connection fixes — was set up for the
+> one desktop that stays on at home (Gigabyte X870E, Realtek 2.5GbE, eero
+> mesh). Several steps change security, firewall, network and power settings,
+> so don't apply them anywhere they aren't needed. Parts 1–7 and the sanity
+> checklist are all a new machine needs.
 
 Two separate problems hide behind "I want to use Claude Code from my phone":
 keeping a **session** reachable, and keeping the **machine** reachable. The
@@ -1549,7 +1560,7 @@ If all ten look right in both 5.1 and 7, you're done.
 If you also set up Part 7, `opencode --version` is the equivalent check —
 left out of the count above since OpenCode is optional.
 
-If you set up Part 8 on a desktop, `powercfg /devicequery wake_armed` should
+If you set up Part 8 (home desktop only), `powercfg /devicequery wake_armed` should
 list the Ethernet adapter and `powercfg /a` should show `Standby (S3)` as
 available. Also optional.
 
