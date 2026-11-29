@@ -145,9 +145,19 @@ Node.js, Mermaid CLI, dbmate, libpq, tmux, Bun, Firefox, VS Code, Ghostty,
 the find-skills skill, and the Matt Pocock and Impeccable Claude Code
 plugins. It then offers, as explained pick-lists you can skip, the coding
 tools (Claude, Codex, OpenCode, Zed, Orca), optional extras (Docker
-Desktop), paid tools (Cursor, CodeRabbit), and a secrets manager
-(Bitwarden by default, 1Password, Infisical, or none). The full list, with the Homebrew name for
-each, is [`catalog.toml`](../catalog.toml).
+Desktop), paid tools (Cursor, CodeRabbit), a secrets manager
+(Bitwarden by default, 1Password, Infisical, or none), and shell history.
+The full list, with the Homebrew name for each, is [`catalog.toml`](../catalog.toml).
+
+The shell history step offers zsh's built-in Ctrl+R (the default, installs
+nothing; `fix` prints the `HISTSIZE`, `SAVEHIST` and `setopt` lines worth
+adding to `~/.zshrc` if you don't use Oh My Zsh), or
+[Atuin](https://atuin.sh/) (`brew install atuin`), a full-screen search over
+every command from every terminal. For Atuin, `fix` runs
+`atuin setup --only --shell-history --shells zsh --sync off`, which adds
+`eval "$(atuin init zsh)"` to `~/.zshrc` and leaves sync off: nothing leaves
+the Mac until you run `atuin setup --sync cloud` yourself. Atuin also takes
+the up arrow; `atuin setup --no-up-arrow` gives it back.
 
 It needs Python 3.12 or newer. The `python3` that comes with macOS is older,
 so install one first:
@@ -162,7 +172,7 @@ Then, from the repo's root folder:
 ```zsh
 python3 machine_setup.py check            # report only, changes nothing
 python3 machine_setup.py fix              # walks through every choice, each with an explanation
-python3 machine_setup.py fix --step tools # just one step: core, tools, extras, paid or secrets
+python3 machine_setup.py fix --step tools # just one step: core, tools, extras, paid, secrets or history
 python3 machine_setup.py rules            # working rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 python3 machine_setup.py permissions      # Claude Code permission rules: run this one yourself
 ```

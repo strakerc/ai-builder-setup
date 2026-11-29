@@ -7,8 +7,9 @@ needs Python 3.12+.
   python machine_setup.py                 same as `check`
   python machine_setup.py check           report what's installed (changes nothing)
   python machine_setup.py fix             walk through each choice: core tools (y/n each),
-                                          coding tools, optional extras, paid tools, secrets manager
-  python machine_setup.py fix --step tools   only one step: core, tools, extras, paid or secrets
+                                          coding tools, optional extras, paid tools, secrets manager,
+                                          shell history
+  python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets or history
   python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
   python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
 
@@ -42,9 +43,10 @@ sys.path.insert(0, str(REPO))
 from tools import claude_permissions, install_rules  # noqa: E402
 
 CATALOG = REPO / "catalog.toml"
-TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets")
+TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "shell-history")
 STEPS = {"core": "core", "tools": "coding-tool", "extras": "optional", "paid": "optional-paid",
-         "secrets": "secrets"}
+         "secrets": "secrets", "history": "shell-history"}
+PICK_ONE = ("secrets", "shell-history")   # tiers where `fix` asks for one option (or none)
 WINGET_FLAGS = "--exact --accept-package-agreements --accept-source-agreements"
 
 
@@ -98,10 +100,10 @@ def validate_catalog(items: list[dict]) -> list[str]:
                 problems.append(f"{iid} [mac]: winget id on the Mac side")
             if os_name == "windows" and ("brew" in spec or "cask" in spec):
                 problems.append(f"{iid} [windows]: Homebrew name on the Windows side")
-        if it.get("tier") not in ("check", "secrets") and not it.get("blurb"):
+        if it.get("tier") not in ("check",) + PICK_ONE and not it.get("blurb"):
             problems.append(f"{iid}: no blurb (one line shown when fix asks about it)")
-        if it.get("tier") == "secrets" and not it.get("choice"):
-            problems.append(f"{iid}: secrets item without choice = <option id>")
+        if it.get("tier") in PICK_ONE and not it.get("choice"):
+            problems.append(f"{iid}: {it['tier']} item without choice = <option id>")
     return problems
 
 
@@ -116,12 +118,20 @@ def validate_choices(choices: dict[str, dict], items: list[dict]) -> list[str]:
             if key not in ch:
                 problems.append(f"choice.{tier}: missing {key}")
         if ch.get("kind") == "one":
+            if not ch.get("none"):
+                problems.append(f"choice.{tier}: missing none (the line for picking nothing)")
             opts = {o["id"] for o in ch.get("option", [])}
+            empty = {o["id"] for o in ch.get("option", []) if o.get("installs_nothing")}
             used = {it.get("choice") for it in items if it["tier"] == tier}
             for u in sorted(used - opts):
                 problems.append(f"choice.{tier}: items use option {u!r} that isn't listed")
-            for o in sorted(opts - used):
+            for o in sorted(opts - used - empty):
                 problems.append(f"choice.{tier}: option {o!r} has no items")
+            for o in sorted(empty & used):
+                problems.append(f"choice.{tier}: option {o!r} says installs_nothing but has items")
+            for o in ch.get("option", []):
+                if o.get("installs_nothing") and not (o.get("tips_mac") and o.get("tips_windows")):
+                    problems.append(f"choice.{tier}: option {o['id']!r} installs nothing, so needs tips_mac and tips_windows")
             if ch.get("default") and ch["default"] not in opts:
                 problems.append(f"choice.{tier}: default {ch['default']!r} isn't an option")
     return problems
@@ -318,7 +328,8 @@ def report(items: list[dict], os_name: str, probe: Probe, out=print) -> dict[str
     headings = {"check": "Checks", "core": "Core", "coding-tool": "Coding tools (fix lets you pick)",
                 "optional": "Optional extras (fix lets you pick)",
                 "optional-paid": "Optional, paid (fix lets you pick, or check --optional to list)",
-                "secrets": "Secrets manager (fix asks which one, if any)"}
+                "secrets": "Secrets manager (fix asks which one, if any)",
+                "shell-history": "Shell history (fix asks which, if any)"}
     for tier in TIERS:
         group = items_for(items, (tier,))
         if not group:
@@ -413,8 +424,8 @@ def pick_one(choice: dict, items: list[dict], statuses: dict[str, Result], inp=i
         mark = f"  [installed: {', '.join(have)}]" if have else ""
         out(f"  {n:>2}. {opt['name']}{mark}")
         out(f"      {opt['blurb']}")
-        out(f"      Installs: {', '.join(it['name'] for it in parts)}")
-    out(f"  {len(options) + 1:>2}. None: install no secrets manager")
+        out(f"      Installs: {', '.join(it['name'] for it in parts) or 'nothing'}")
+    out(f"  {len(options) + 1:>2}. {choice.get('none', 'None')}")
     dn = next((n for n, o in enumerate(options, 1) if o["id"] == default), None)
     hint = f" (Enter = {dn})" if dn else ""
     out("")
@@ -464,10 +475,12 @@ def install_picked(it: dict, os_name: str, statuses: dict[str, Result], probe: P
     out("")
     if statuses[it["id"]].status == "ok":
         missing_subs = [s for s in it[os_name].get("sub_skills", []) if not probe.skill(s)]
-        if not missing_subs:
+        rerun = it[os_name].get("rerun_after") and it[os_name].get("after")
+        if not missing_subs and not rerun:
             out(f"{it['name']} is already installed.")
             return
-        out(f"{it['name']} is installed; adding its skills.")
+        out(f"{it['name']} is installed; " + ("adding its skills." if missing_subs
+                                              else "running its setup again (safe to repeat)."))
         spec = dict(it[os_name])
         for key in ("brew", "cask", "winget", "run"):
             spec.pop(key, None)
@@ -492,7 +505,7 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
             out(f"\n[{res.status}] {it['name']}: {res.detail or ''} {it.get('note', '')}".rstrip())
 
     step = getattr(args, "step", None)
-    tiers = [STEPS[step]] if step else ["core", "coding-tool", "optional", "optional-paid", "secrets"]
+    tiers = [STEPS[step]] if step else list(TIERS[1:])
     out("")
     out("Each step below says what it's deciding. Every step can be skipped.")
 
@@ -513,11 +526,18 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
                     install_item(it, os_name, args.dry_run, out)
                 else:
                     out(f"  Skipped {it['name']}.")
-        elif tier == "secrets":
+        elif tier in PICK_ONE:
             picked_id = pick_one(choice, group, statuses, inp, out)
+            step_name = next(k for k, v in STEPS.items() if v == tier)
             if picked_id is None:
-                out("  No secrets manager. Run `fix --step secrets` any time to add one.")
+                out(f"  Nothing picked. Run `fix --step {step_name}` any time to come back to this.")
                 continue
+            opt = next(o for o in choice.get("option", []) if o["id"] == picked_id)
+            tips = opt.get(f"tips_{os_name}", "")
+            if tips:
+                out("")
+                for ln in tips.strip().splitlines():
+                    out(f"  {ln}")
             for it in [i for i in group if i.get("choice") == picked_id]:
                 install_picked(it, os_name, statuses, probe, args.dry_run, out)
         else:

@@ -2,13 +2,14 @@
 #
 # Each [[item]] has:
 #   id, name      short id and display name
-#   tier          check | core | coding-tool | optional | optional-paid | secrets
+#   tier          check | core | coding-tool | optional | optional-paid | secrets | shell-history
 #                   check: reported only, never installed by itself
 #                   core: offered by `fix`
 #                   coding-tool: offered by `fix` as a pick-list
 #                   optional: free but heavy or niche, offered by `fix` as a pick-list
 #                   optional-paid: paid tools, offered by `fix` as a pick-list
 #                   secrets: secrets managers; `fix` asks for one (choice = option id)
+#                   shell-history: history search tools; `fix` asks for one (choice = option id)
 #   blurb         one line on what it is, shown when `fix` asks
 #   note          optional, shown next to the result
 # and one table per OS, [item.mac] and [item.windows], with:
@@ -17,6 +18,7 @@
 #   winget        winget id (Windows)
 #   run           shell commands to run instead (sh on Mac, PowerShell on Windows)
 #   after         extra commands run after a successful install
+#   rerun_after   true: if it's already installed when picked, run `after` again
 #   manual        a step the person does by hand (printed, never run)
 #   detect_*      how to tell it's installed (any one match counts):
 #                   detect_cmd       executable on PATH
@@ -36,6 +38,9 @@
 # ---------------------------------------------------------------- choices
 # What `fix` explains before each step. kind: each (y/n per missing item),
 # many (pick any by number, 'all' or 'none'), one (pick one option or 'none').
+# A kind-one choice also has `none` (the last line), and each option an id,
+# name and blurb. An option with installs_nothing = true has no items; fix
+# prints its tips_mac or tips_windows instead.
 
 [choice.core]
 title = "Core tools"
@@ -66,6 +71,7 @@ so 'none' is a fine answer."""
 title = "Secrets manager"
 kind = "one"
 default = "bitwarden"
+none = "None: install no secrets manager"
 why = """Where API keys and tokens live, so they stay out of repos, chat and shell history.
 Scripts such as tools/sync_worker_secrets.py read a value from it and hand it straight
 to the tool that needs it. Pick one, or none if you already have a way you like."""
@@ -84,6 +90,43 @@ blurb = "Polished apps and the op CLI. Pick it only if you already pay for it."
 id = "infisical"
 name = "Infisical (free tier)"
 blurb = "Built for developer secrets per project and environment; CLI only, cloud account needed."
+
+[choice.shell-history]
+title = "Shell history"
+kind = "one"
+default = "builtin"
+none = "None: leave shell history as it is, and print nothing"
+why = """How you find a command you ran last week. Every shell already has Ctrl+R, which
+searches your history backwards as you type. Atuin replaces it with a full-screen search
+over every command from every terminal, with the folder it ran in, how long it took and
+whether it failed. Atuin keeps history on this machine; nothing syncs unless you sign in
+to a sync account yourself later. Pick the built-in search to keep things as they are and
+see how to get more out of it, or none to skip this."""
+
+[[choice.shell-history.option]]
+id = "builtin"
+name = "Built-in Ctrl+R (installs nothing, the default)"
+blurb = "Keep your shell's own history search; fix prints the settings worth knowing."
+installs_nothing = true
+tips_windows = """Ctrl+R in PowerShell is PSReadLine's reverse search. It ships with PowerShell 7
+and Windows PowerShell, so there's nothing to install. History is saved per user, in the
+file (Get-PSReadLineOption).HistorySavePath names, and keeps the last 4096 commands.
+To keep more, and to see suggestions from your history as you type, add this line to
+your PowerShell 7 profile (run notepad $PROFILE in PowerShell 7; Windows PowerShell's
+older PSReadLine has no -PredictionSource):
+  Set-PSReadLineOption -MaximumHistoryCount 50000 -PredictionSource History"""
+tips_mac = """Ctrl+R in zsh searches your history backwards. With Oh My Zsh (section 4 of the
+Mac guide) zsh already keeps 50000 lines in memory, saves 10000 and shares history
+between tabs. Without Oh My Zsh, macOS saves only 1000. To keep more either way, add
+these lines to ~/.zshrc:
+  HISTSIZE=50000
+  SAVEHIST=50000
+  setopt SHARE_HISTORY HIST_IGNORE_ALL_DUPS"""
+
+[[choice.shell-history.option]]
+id = "atuin"
+name = "Atuin (free, open source)"
+blurb = "Searchable history in a local database; hooked into zsh or PowerShell, sync off."
 
 # ---------------------------------------------------------------- checks
 
@@ -649,3 +692,25 @@ manual = "Sign in: infisical login"
 winget = "infisical.infisical"
 detect_cmd = ["infisical"]
 manual = "Sign in: infisical login"
+
+# ---------------------------------------------------------------- shell history (pick one)
+
+[[item]]
+id = "atuin"
+name = "Atuin"
+tier = "shell-history"
+choice = "atuin"
+note = "github.com/atuinsh/atuin. It also takes over the up arrow; atuin setup --no-up-arrow gives it back."
+[item.mac]
+brew = "atuin"
+detect_cmd = ["atuin"]
+after = ["atuin setup --only --shell-history --shells zsh --sync off"]
+rerun_after = true
+manual = "Open a new terminal, then press Ctrl+R. Sync is off; to sync between machines, run atuin setup --sync cloud yourself."
+[item.windows]
+winget = "Atuinsh.Atuin"
+detect_cmd = ["atuin"]
+# A fresh winget install isn't on this process's PATH yet, so reload it first.
+after = ["$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'); atuin setup --only --shell-history --shells powershell --sync off"]
+rerun_after = true
+manual = "Open a new terminal, then press Ctrl+R. Setup hooks both PowerShell 7 and Windows PowerShell. Sync is off; to sync between machines, run atuin setup --sync cloud yourself."

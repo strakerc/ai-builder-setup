@@ -397,7 +397,7 @@ scrollable area, and let it auto-scroll and stitch before saving.
 ### Everything else: the setup runner
 
 The rest of the tools (Firefox, Claude and Codex, the CLIs and desktop apps,
-Go, Docker, Zed, a secrets manager, the Claude plugins and shared skills, and more) come from
+Go, Docker, Zed, a secrets manager, shell history search, the Claude plugins and shared skills, and more) come from
 the repo's cross-OS runner, `machine_setup.py`. It needs the Python from the
 step above. The list it works from is [`catalog.toml`](../catalog.toml):
 each item, how it's detected on Windows and on a Mac, and how it's installed.
@@ -407,7 +407,7 @@ From the repo's root folder:
 ```powershell
 python machine_setup.py check                       # report only, changes nothing
 python machine_setup.py fix                         # walks through every choice below
-python machine_setup.py fix --step secrets          # just one step: core, tools, extras, paid or secrets
+python machine_setup.py fix --step secrets          # just one step: core, tools, extras, paid, secrets or history
 python machine_setup.py fix --dry-run               # show the commands, run nothing
 ```
 
@@ -441,6 +441,17 @@ and a line on each option, and every step can be skipped (`n` or `none`):
   add `--apply`. The map of Worker, secret name and Bitwarden item is a TOML
   file you keep outside the repo; start from
   [`shared/worker-secrets.example.toml`](../shared/worker-secrets.example.toml).
+- **Shell history** (one or none): the built-in Ctrl+R, the default, installs
+  nothing. It's PSReadLine's reverse search, which comes with PowerShell; `fix`
+  prints where the history file is and the one `Set-PSReadLineOption` line that
+  keeps 50000 commands and suggests from them as you type. Or
+  [Atuin](https://atuin.sh/) (winget `Atuinsh.Atuin`): a full-screen search over
+  every command from every terminal, with folder, duration and exit code. `fix`
+  installs it and runs `atuin setup --only --shell-history --shells powershell
+  --sync off`, which hooks it into the profiles of both PowerShell 7 and Windows
+  PowerShell and leaves sync off. Nothing leaves the machine until you run
+  `atuin setup --sync cloud` yourself. Atuin also takes the up arrow;
+  `atuin setup --no-up-arrow` gives it back.
 
 Notes:
 
