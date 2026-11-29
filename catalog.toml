@@ -2,11 +2,14 @@
 #
 # Each [[item]] has:
 #   id, name      short id and display name
-#   tier          check | core | coding-tool | optional-paid
+#   tier          check | core | coding-tool | optional | optional-paid | secrets
 #                   check: reported only, never installed by itself
 #                   core: offered by `fix`
-#                   coding-tool: offered by `fix --tools` (pick-list)
-#                   optional-paid: offered by `fix --optional`
+#                   coding-tool: offered by `fix` as a pick-list
+#                   optional: free but heavy or niche, offered by `fix` as a pick-list
+#                   optional-paid: paid tools, offered by `fix` as a pick-list
+#                   secrets: secrets managers; `fix` asks for one (choice = option id)
+#   blurb         one line on what it is, shown when `fix` asks
 #   note          optional, shown next to the result
 # and one table per OS, [item.mac] and [item.windows], with:
 #   status        "n/a" when the OS has no equivalent (then nothing else needed)
@@ -29,6 +32,58 @@
 #
 # Names were checked on 2026-11-29: winget ids with `winget show --id <id>`,
 # Homebrew names on formulae.brew.sh.
+
+# ---------------------------------------------------------------- choices
+# What `fix` explains before each step. kind: each (y/n per missing item),
+# many (pick any by number, 'all' or 'none'), one (pick one option or 'none').
+
+[choice.core]
+title = "Core tools"
+kind = "each"
+why = """The everyday command-line tools that agents (and these guides) assume are there.
+You answer y or n for each one that's missing; n skips it, and you can come back later."""
+
+[choice.coding-tool]
+title = "Coding tools"
+kind = "many"
+why = """The agents and editors you'll actually work in. Each app and each CLI is its own
+line, so you can take the Claude desktop app without the Claude Code CLI, or both.
+Desktop apps are easier to start with; CLIs are scriptable and run in any terminal."""
+
+[choice.optional]
+title = "Optional extras"
+kind = "many"
+why = """Free tools that only some projects need, and that cost real disk, memory or
+setup time. Skip them now and add them when a project asks for one."""
+
+[choice.optional-paid]
+title = "Paid tools"
+kind = "many"
+why = """Tools that need a paid plan to be useful. None of the free setup depends on them,
+so 'none' is a fine answer."""
+
+[choice.secrets]
+title = "Secrets manager"
+kind = "one"
+default = "bitwarden"
+why = """Where API keys and tokens live, so they stay out of repos, chat and shell history.
+Scripts such as tools/sync_worker_secrets.py read a value from it and hand it straight
+to the tool that needs it. Pick one, or none if you already have a way you like."""
+
+[[choice.secrets.option]]
+id = "bitwarden"
+name = "Bitwarden (free, the default)"
+blurb = "Free for one person, open source. Desktop app plus the bw CLI, which scripts use."
+
+[[choice.secrets.option]]
+id = "1password"
+name = "1Password (paid)"
+blurb = "Polished apps and the op CLI. Pick it only if you already pay for it."
+
+[[choice.secrets.option]]
+id = "infisical"
+name = "Infisical (free tier)"
+blurb = "Built for developer secrets per project and environment; CLI only, cloud account needed."
 
 # ---------------------------------------------------------------- checks
 
@@ -90,6 +145,7 @@ manual = "In Claude Code, type /code-review and /security-review: both should ap
 id = "git"
 name = "Git"
 tier = "core"
+blurb = "Version control. Every repo, branch and commit goes through it."
 [item.mac]
 brew = "git"
 detect_cmd = ["git"]
@@ -101,6 +157,7 @@ detect_cmd = ["git"]
 id = "gh"
 name = "GitHub CLI"
 tier = "core"
+blurb = "GitHub from the terminal: PRs, issues, sign-in for git pushes."
 [item.mac]
 brew = "gh"
 detect_cmd = ["gh"]
@@ -114,6 +171,7 @@ manual = "Then sign in: gh auth login"
 id = "gh-stack"
 name = "gh-stack (GitHub stacked PRs extension)"
 tier = "core"
+blurb = "Stacked PRs: split a big change into small PRs that build on each other."
 note = "github/gh-stack; needs gh and Git 2.36+."
 [item.mac]
 run = ["gh extension install github/gh-stack"]
@@ -126,6 +184,7 @@ detect_gh_ext = ["gh-stack"]
 id = "jq"
 name = "jq"
 tier = "core"
+blurb = "Reads and reshapes JSON in the terminal; agents use it constantly."
 [item.mac]
 brew = "jq"
 detect_cmd = ["jq"]
@@ -137,6 +196,7 @@ detect_cmd = ["jq"]
 id = "mise"
 name = "mise (tool versions)"
 tier = "core"
+blurb = "Pins tool versions (Node, Python, Go) per project so every machine matches."
 [item.mac]
 brew = "mise"
 detect_cmd = ["mise"]
@@ -148,6 +208,7 @@ detect_cmd = ["mise"]
 id = "direnv"
 name = "direnv"
 tier = "core"
+blurb = "Loads a project's environment variables when you cd into it, unloads when you leave."
 [item.mac]
 brew = "direnv"
 detect_cmd = ["direnv"]
@@ -159,6 +220,7 @@ detect_cmd = ["direnv"]
 id = "go"
 name = "Go"
 tier = "core"
+blurb = "The Go language; many CLIs and some projects need it to build."
 [item.mac]
 brew = "go"
 detect_cmd = ["go"]
@@ -170,6 +232,7 @@ detect_cmd = ["go"]
 id = "ffmpeg"
 name = "FFmpeg"
 tier = "core"
+blurb = "Converts and trims audio and video; agents use it for media work."
 [item.mac]
 brew = "ffmpeg"
 detect_cmd = ["ffmpeg"]
@@ -181,6 +244,7 @@ detect_cmd = ["ffmpeg"]
 id = "node"
 name = "Node.js (LTS)"
 tier = "core"
+blurb = "JavaScript runtime; npm and npx run most agent tools and skills."
 note = "Install before mermaid-cli, find-skills and the Codex CLI, which use npm."
 [item.mac]
 brew = "node"
@@ -193,6 +257,7 @@ detect_cmd = ["node"]
 id = "mermaid-cli"
 name = "Mermaid CLI (mmdc)"
 tier = "core"
+blurb = "Turns Mermaid diagram text into images (mmdc)."
 [item.mac]
 brew = "mermaid-cli"
 detect_cmd = ["mmdc"]
@@ -204,6 +269,7 @@ detect_cmd = ["mmdc"]
 id = "dbmate"
 name = "dbmate"
 tier = "core"
+blurb = "Simple SQL migrations for any database, outside any framework."
 [item.mac]
 brew = "dbmate"
 detect_cmd = ["dbmate"]
@@ -215,6 +281,7 @@ detect_cmd = ["dbmate"]
 id = "postgres-client"
 name = "PostgreSQL client (psql)"
 tier = "core"
+blurb = "psql, for poking at Postgres databases (local or hosted)."
 [item.mac]
 brew = "libpq"
 note = "libpq is keg-only: add /opt/homebrew/opt/libpq/bin to PATH for psql."
@@ -230,6 +297,7 @@ detect_path = ["%ProgramFiles%\\PostgreSQL\\*\\bin\\psql.exe"]
 id = "tmux"
 name = "tmux"
 tier = "core"
+blurb = "Terminal panes and sessions that survive closing the window."
 [item.mac]
 brew = "tmux"
 detect_cmd = ["tmux"]
@@ -241,6 +309,7 @@ note = "mac-only: Windows Terminal tabs and panes cover this."
 id = "bun"
 name = "Bun"
 tier = "core"
+blurb = "Fast JavaScript runtime and package manager; some tools expect it."
 [item.mac]
 brew = "bun"
 detect_cmd = ["bun"]
@@ -252,6 +321,7 @@ detect_cmd = ["bun"]
 id = "python"
 name = "Python"
 tier = "core"
+blurb = "Python; this script and many tools need it."
 [item.mac]
 brew = "python@3.13"
 detect_cmd = ["python3"]
@@ -267,6 +337,7 @@ min_version = "3.12"
 id = "firefox"
 name = "Firefox"
 tier = "core"
+blurb = "A second browser for testing and for passkey-friendly sign-ins."
 [item.mac]
 cask = "firefox"
 detect_path = ["/Applications/Firefox.app"]
@@ -275,20 +346,10 @@ winget = "Mozilla.Firefox"
 detect_path = ["%ProgramFiles%\\Mozilla Firefox\\firefox.exe", "%ProgramFiles(x86)%\\Mozilla Firefox\\firefox.exe", "%LOCALAPPDATA%\\Mozilla Firefox\\firefox.exe"]
 
 [[item]]
-id = "docker"
-name = "Docker Desktop"
-tier = "core"
-[item.mac]
-cask = "docker-desktop"
-detect_path = ["/Applications/Docker.app"]
-[item.windows]
-winget = "Docker.DockerDesktop"
-detect_path = ["%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe"]
-
-[[item]]
 id = "vscode"
 name = "VS Code"
 tier = "core"
+blurb = "General editor with the widest extension support."
 [item.mac]
 cask = "visual-studio-code"
 detect_cmd = ["code"]
@@ -299,23 +360,10 @@ detect_cmd = ["code"]
 detect_path = ["%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe", "%ProgramFiles%\\Microsoft VS Code\\Code.exe"]
 
 [[item]]
-id = "zed"
-name = "Zed"
-tier = "core"
-[item.mac]
-cask = "zed"
-detect_cmd = ["zed"]
-detect_path = ["/Applications/Zed.app"]
-[item.windows]
-winget = "ZedIndustries.Zed"
-detect_cmd = ["zed"]
-detect_path = ["%LOCALAPPDATA%\\Programs\\Zed\\Zed.exe"]
-detect_uninstall = ["Zed"]
-
-[[item]]
 id = "terminal"
 name = "Terminal app (Ghostty on Mac, Windows Terminal on Windows)"
 tier = "core"
+blurb = "A modern terminal with tabs and panes."
 [item.mac]
 cask = "ghostty"
 detect_path = ["/Applications/Ghostty.app"]
@@ -328,6 +376,7 @@ detect_appx = ["Microsoft.WindowsTerminal"]
 id = "find-skills"
 name = "find-skills (shared agent skill)"
 tier = "core"
+blurb = "Lets your agents search for and install shared skills."
 note = "From vercel-labs/skills; installs for every agent it detects."
 [item.mac]
 run = ["npx skills add https://github.com/vercel-labs/skills --skill find-skills -g -y"]
@@ -340,6 +389,7 @@ detect_skill = ["find-skills"]
 id = "mattpocock-skills"
 name = "Matt Pocock's skills (Claude Code plugin)"
 tier = "core"
+blurb = "Engineering skills for Claude Code: TDD, diagnosing bugs, code review."
 note = "github.com/mattpocock/skills. A copy synced from claude.ai shows as mattpocock-skills@synced and counts."
 [item.mac]
 run = ["claude plugin install skills-for-real-engineers@anthropic-plugin-directory"]
@@ -352,6 +402,7 @@ detect_plugin = ["mattpocock-skills", "skills-for-real-engineers"]
 id = "impeccable"
 name = "Impeccable (Claude Code plugin)"
 tier = "core"
+blurb = "Design skills for Claude Code that push UI work past the generic look."
 note = "github.com/pbakaus/impeccable, latest version."
 [item.mac]
 run = ["claude plugin marketplace add pbakaus/impeccable", "claude plugin install impeccable@impeccable"]
@@ -366,6 +417,7 @@ detect_plugin = ["impeccable"]
 id = "claude-desktop"
 name = "Claude desktop app"
 tier = "coding-tool"
+blurb = "Anthropic's app: chat, projects, and Claude Code with a visual pane."
 [item.mac]
 cask = "claude"
 detect_path = ["/Applications/Claude.app"]
@@ -379,6 +431,7 @@ detect_uninstall = ["Claude"]
 id = "claude-code"
 name = "Claude Code CLI"
 tier = "coding-tool"
+blurb = "Claude Code in the terminal; scriptable and the base for plugins."
 [item.mac]
 cask = "claude-code"
 detect_cmd = ["claude"]
@@ -392,6 +445,7 @@ detect_path = ["~/.local/bin/claude.exe"]
 id = "codex-desktop"
 name = "Codex desktop app"
 tier = "coding-tool"
+blurb = "OpenAI's Codex app (ships as the ChatGPT app)."
 note = "Ships as the ChatGPT app (winget OpenAI.ChatGPT, Store package OpenAI.Codex)."
 [item.mac]
 cask = "chatgpt"
@@ -406,6 +460,7 @@ detect_appx = ["OpenAI.Codex", "OpenAI.CodexBeta"]
 id = "codex-cli"
 name = "Codex CLI"
 tier = "coding-tool"
+blurb = "OpenAI's Codex in the terminal."
 [item.mac]
 cask = "codex"
 detect_cmd = ["codex"]
@@ -418,6 +473,7 @@ detect_path = ["%APPDATA%\\npm\\codex.cmd"]
 id = "opencode-cli"
 name = "OpenCode CLI"
 tier = "coding-tool"
+blurb = "Open-source terminal agent that works with many model providers."
 [item.mac]
 brew = "opencode"
 detect_cmd = ["opencode"]
@@ -429,6 +485,7 @@ detect_cmd = ["opencode"]
 id = "opencode-desktop"
 name = "OpenCode desktop app"
 tier = "coding-tool"
+blurb = "Desktop app for OpenCode."
 [item.mac]
 cask = "opencode-desktop"
 detect_path = ["/Applications/OpenCode.app"]
@@ -440,9 +497,25 @@ verified = false
 note = "Detection path and uninstall name are best guesses until it's installed once on Windows."
 
 [[item]]
+id = "zed"
+name = "Zed"
+tier = "coding-tool"
+blurb = "Fast native editor with built-in agent panels; lighter than VS Code."
+[item.mac]
+cask = "zed"
+detect_cmd = ["zed"]
+detect_path = ["/Applications/Zed.app"]
+[item.windows]
+winget = "ZedIndustries.Zed"
+detect_cmd = ["zed"]
+detect_path = ["%LOCALAPPDATA%\\Programs\\Zed\\Zed.exe"]
+detect_uninstall = ["Zed"]
+
+[[item]]
 id = "orca"
 name = "Orca (orca.dev) + its computer-use and orchestration skills"
 tier = "coding-tool"
+blurb = "Runs several agents side by side; adds computer-use and orchestration skills."
 note = "Orca sets up its own Claude Code / Codex / OpenCode hooks and status from Settings > Agents."
 [item.mac]
 cask = "stablyai/orca/orca"
@@ -465,12 +538,27 @@ after = [
 ]
 manual = "computer-use (beta) needs Orca to be allowed to control the PC when Windows asks. Turn orchestration on in Orca Settings > Experimental."
 
+# ---------------------------------------------------------------- optional, free (pick-list)
+
+[[item]]
+id = "docker"
+name = "Docker Desktop"
+tier = "optional"
+blurb = "Runs containers, so databases and services run locally without installing them. Heavy: needs WSL 2 or a VM, several GB, and a restart."
+[item.mac]
+cask = "docker-desktop"
+detect_path = ["/Applications/Docker.app"]
+[item.windows]
+winget = "Docker.DockerDesktop"
+detect_path = ["%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe"]
+
 # ---------------------------------------------------------------- optional, paid
 
 [[item]]
 id = "cursor"
 name = "Cursor"
 tier = "optional-paid"
+blurb = "AI-first editor built on VS Code. Paid subscription for real use."
 [item.mac]
 cask = "cursor"
 detect_path = ["/Applications/Cursor.app"]
@@ -483,6 +571,7 @@ detect_path = ["%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe"]
 id = "coderabbit"
 name = "CodeRabbit CLI"
 tier = "optional-paid"
+blurb = "AI review on your diffs from the terminal. Paid for private repos."
 [item.mac]
 cask = "coderabbit"
 detect_cmd = ["coderabbit"]
@@ -492,10 +581,40 @@ run = ["irm https://cli.coderabbit.ai/install.ps1 | iex"]
 detect_cmd = ["coderabbit"]
 manual = "Then sign in: coderabbit auth login"
 
+# ---------------------------------------------------------------- secrets manager (pick one)
+
+[[item]]
+id = "bitwarden"
+name = "Bitwarden app"
+tier = "secrets"
+choice = "bitwarden"
+[item.mac]
+cask = "bitwarden"
+detect_path = ["/Applications/Bitwarden.app"]
+[item.windows]
+winget = "Bitwarden.Bitwarden"
+detect_path = ["%LOCALAPPDATA%\\Programs\\Bitwarden\\Bitwarden.exe"]
+detect_uninstall = ["Bitwarden"]
+
+[[item]]
+id = "bitwarden-cli"
+name = "Bitwarden CLI (bw)"
+tier = "secrets"
+choice = "bitwarden"
+[item.mac]
+brew = "bitwarden-cli"
+detect_cmd = ["bw"]
+manual = "Sign in once: bw login. Each session: export BW_SESSION=\"$(bw unlock --raw)\""
+[item.windows]
+winget = "Bitwarden.CLI"
+detect_cmd = ["bw"]
+manual = "Sign in once: bw login. Each session: $env:BW_SESSION = bw unlock --raw"
+
 [[item]]
 id = "1password"
 name = "1Password app"
-tier = "optional-paid"
+tier = "secrets"
+choice = "1password"
 [item.mac]
 cask = "1password"
 detect_path = ["/Applications/1Password.app"]
@@ -507,10 +626,25 @@ detect_uninstall = ["1Password"]
 [[item]]
 id = "1password-cli"
 name = "1Password CLI (op)"
-tier = "optional-paid"
+tier = "secrets"
+choice = "1password"
 [item.mac]
 cask = "1password-cli"
 detect_cmd = ["op"]
 [item.windows]
 winget = "AgileBits.1Password.CLI"
 detect_cmd = ["op"]
+
+[[item]]
+id = "infisical-cli"
+name = "Infisical CLI"
+tier = "secrets"
+choice = "infisical"
+[item.mac]
+brew = "infisical/get-cli/infisical"
+detect_cmd = ["infisical"]
+manual = "Sign in: infisical login"
+[item.windows]
+winget = "infisical.infisical"
+detect_cmd = ["infisical"]
+manual = "Sign in: infisical login"

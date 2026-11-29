@@ -56,13 +56,16 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    python machine_setup.py check
    ```
 
-2. **Install it.** `fix` asks y/n for each missing core item. Add `--tools`
-   to pick coding tools (Claude, Codex, OpenCode, Orca) from a numbered list,
-   and `--optional` to be offered the paid ones (Cursor, CodeRabbit,
-   1Password). `--dry-run` shows the commands without running them.
+2. **Install it.** `fix` walks through each choice in turn: y/n for each
+   missing core tool, then pick-lists for coding tools (Claude, Codex,
+   OpenCode, Zed, Orca), optional extras (Docker), and paid tools (Cursor,
+   CodeRabbit), then a secrets manager (Bitwarden by default, 1Password,
+   Infisical, or none). Each step explains what it's deciding and every one
+   can be skipped. `--step NAME` runs just one; `--dry-run` shows the
+   commands without running them.
 
    ```powershell
-   python machine_setup.py fix --tools
+   python machine_setup.py fix
    ```
 
 3. **Install the working rules** for Claude Code and Codex

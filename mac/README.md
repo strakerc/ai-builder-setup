@@ -141,9 +141,12 @@ brew --version
 
 The repo's cross-OS runner, `machine_setup.py`, installs most of what's
 left: Git and the GitHub CLI (with gh-stack), jq, mise, direnv, Go, FFmpeg,
-Node.js, Mermaid CLI, dbmate, libpq, tmux, Bun, Firefox, Docker Desktop, VS
-Code, Zed, Ghostty, the find-skills skill, and the Matt Pocock and
-Impeccable Claude Code plugins. The full list, with the Homebrew name for
+Node.js, Mermaid CLI, dbmate, libpq, tmux, Bun, Firefox, VS Code, Ghostty,
+the find-skills skill, and the Matt Pocock and Impeccable Claude Code
+plugins. It then offers, as explained pick-lists you can skip, the coding
+tools (Claude, Codex, OpenCode, Zed, Orca), optional extras (Docker
+Desktop), paid tools (Cursor, CodeRabbit), and a secrets manager
+(Bitwarden by default, 1Password, Infisical, or none). The full list, with the Homebrew name for
 each, is [`catalog.toml`](../catalog.toml).
 
 It needs Python 3.12 or newer. The `python3` that comes with macOS is older,
@@ -158,8 +161,8 @@ Then, from the repo's root folder:
 
 ```zsh
 python3 machine_setup.py check            # report only, changes nothing
-python3 machine_setup.py fix --tools      # y/n for each missing item, then pick coding tools
-python3 machine_setup.py fix --optional   # also offer the paid tools
+python3 machine_setup.py fix              # walks through every choice, each with an explanation
+python3 machine_setup.py fix --step tools # just one step: core, tools, extras, paid or secrets
 python3 machine_setup.py rules            # working rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 python3 machine_setup.py permissions      # Claude Code permission rules: run this one yourself
 ```

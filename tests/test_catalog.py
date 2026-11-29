@@ -35,7 +35,8 @@ class CatalogTests(unittest.TestCase):
                      "dbmate", "postgres-client", "tmux", "node", "bun", "python", "firefox", "docker",
                      "vscode", "zed", "terminal", "find-skills", "mattpocock-skills", "impeccable",
                      "claude-desktop", "claude-code", "codex-desktop", "codex-cli", "opencode-cli",
-                     "opencode-desktop", "orca", "cursor", "coderabbit", "1password", "1password-cli"):
+                     "opencode-desktop", "orca", "cursor", "coderabbit", "1password", "1password-cli",
+                     "bitwarden", "bitwarden-cli", "infisical-cli"):
             self.assertIn(want, ids)
 
     def test_orca_brings_its_skills(self):
@@ -63,6 +64,41 @@ class PickListTests(unittest.TestCase):
     def test_yes_no_retries(self):
         answers = iter(["maybe", "Y"])
         self.assertTrue(ms.ask_yes_no("?", inp=lambda _p: next(answers), out=lambda *_: None))
+
+
+class ChoiceTests(unittest.TestCase):
+    def setUp(self):
+        self.items = ms.load_catalog()
+
+    def test_docker_is_optional(self):
+        docker = next(it for it in self.items if it["id"] == "docker")
+        self.assertEqual(docker["tier"], "optional")
+
+    def test_zed_is_a_coding_tool(self):
+        zed = next(it for it in self.items if it["id"] == "zed")
+        self.assertEqual(zed["tier"], "coding-tool")
+
+    def test_choices_valid(self):
+        self.assertEqual(ms.validate_choices(ms.load_choices(), self.items), [])
+        self.assertEqual(ms.load_choices()["secrets"]["default"], "bitwarden")
+
+    def test_pick_one_default_none_and_retry(self):
+        choices = ms.load_choices()
+        group = [it for it in self.items if it["tier"] == "secrets"]
+        quiet = lambda *_: None
+        def run(*answers):
+            it = iter(answers)
+            return ms.pick_one(choices["secrets"], group, {}, inp=lambda _p: next(it), out=quiet)
+        self.assertEqual(run(""), "bitwarden")
+        self.assertIsNone(run("none"))
+        self.assertIsNone(run("4"))
+        self.assertEqual(run("9", "2"), "1password")
+        self.assertEqual(run("infisical"), "infisical")
+
+    def test_every_choice_has_none(self):
+        tools = [{"id": "a", "name": "A"}]
+        self.assertEqual(ms.pick_tools(tools, {}, inp=lambda _p: "none", out=lambda *_: None), [])
+        self.assertFalse(ms.ask_yes_no("?", inp=lambda _p: "skip", out=lambda *_: None))
 
 
 if __name__ == "__main__":

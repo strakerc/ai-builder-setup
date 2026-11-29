@@ -397,7 +397,7 @@ scrollable area, and let it auto-scroll and stitch before saving.
 ### Everything else: the setup runner
 
 The rest of the tools (Firefox, Claude and Codex, the CLIs and desktop apps,
-Go, Docker, Zed, the Claude plugins and shared skills, and more) come from
+Go, Docker, Zed, a secrets manager, the Claude plugins and shared skills, and more) come from
 the repo's cross-OS runner, `machine_setup.py`. It needs the Python from the
 step above. The list it works from is [`catalog.toml`](../catalog.toml):
 each item, how it's detected on Windows and on a Mac, and how it's installed.
@@ -406,10 +406,9 @@ From the repo's root folder:
 
 ```powershell
 python machine_setup.py check                       # report only, changes nothing
-python machine_setup.py fix                         # y/n for each missing core item
-python machine_setup.py fix --tools                 # also pick coding tools from a list
-python machine_setup.py fix --optional              # also offer the paid tools
-python machine_setup.py fix --dry-run --tools       # show the commands, run nothing
+python machine_setup.py fix                         # walks through every choice below
+python machine_setup.py fix --step secrets          # just one step: core, tools, extras, paid or secrets
+python machine_setup.py fix --dry-run               # show the commands, run nothing
 ```
 
 The old command still works and does the same as `fix`:
@@ -418,18 +417,30 @@ The old command still works and does the same as `fix`:
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1
 ```
 
-What `fix` covers:
+What `fix` covers, in order. Each step first says what it's deciding, why,
+and a line on each option, and every step can be skipped (`n` or `none`):
 
 - **Core**, one y/n each: Git, GitHub CLI and its gh-stack extension, jq,
   mise, direnv, Go, FFmpeg, Node.js LTS, Mermaid CLI, dbmate, the PostgreSQL
-  client, Bun, Python, Firefox, Docker Desktop, VS Code, Zed, Windows
-  Terminal, the find-skills skill, and the Matt Pocock and Impeccable Claude
-  Code plugins.
-- **Coding tools** (`--tools`), picked by number: the Claude desktop app,
-  Claude Code CLI, Codex desktop app, Codex CLI, OpenCode CLI and desktop
-  app, and Orca. Picking Orca also installs its computer-use and
-  orchestration skills.
-- **Paid** (`--optional`): Cursor, CodeRabbit CLI, 1Password and its CLI.
+  client, Bun, Python, Firefox, VS Code, Windows Terminal, the find-skills
+  skill, and the Matt Pocock and Impeccable Claude Code plugins.
+- **Coding tools**, pick any by number (`1,2,4`), `all` or `none`: the Claude
+  desktop app, Claude Code CLI, Codex desktop app, Codex CLI, OpenCode CLI
+  and desktop app, Zed, and Orca. Each app and each CLI is its own line.
+  Picking Orca also installs its computer-use and orchestration skills.
+- **Optional extras**, same kind of list: Docker Desktop (it needs WSL 2,
+  several GB and a restart, so only take it when a project needs it).
+- **Paid**, same kind of list: Cursor and the CodeRabbit CLI.
+- **Secrets manager** (one or none): Bitwarden, the free default (desktop
+  app plus the `bw` CLI); 1Password, paid, only if you already use it; or
+  Infisical's free tier. Once Bitwarden is set up,
+  [`tools/sync_worker_secrets.py`](../tools/sync_worker_secrets.py) copies
+  Cloudflare Worker secrets from it into wrangler: after `bw unlock`, each
+  value goes straight from `bw` into `wrangler secret bulk` on stdin, so it
+  never appears on screen, in a file, or in history. It only checks until you
+  add `--apply`. The map of Worker, secret name and Bitwarden item is a TOML
+  file you keep outside the repo; start from
+  [`shared/worker-secrets.example.toml`](../shared/worker-secrets.example.toml).
 
 Notes:
 
@@ -452,8 +463,8 @@ Notes:
 - Open a new terminal afterwards so the new PATH entries apply.
 
 > **If Claude is doing this setup**, run `check` and show the person what's
-> missing. The y/n prompts and the tools pick-list are theirs to answer: ask
-> in chat, then run `fix` with their answers.
+> missing. Every choice is theirs: ask in chat, giving the same explanation
+> `fix --dry-run` prints, then run `fix` (or `fix --step ...`) with their answers.
 
 ---
 
@@ -1926,7 +1937,7 @@ $PROFILE                            # which file does this edition use
 Test-Path $PROFILE                  # does it exist
 Get-ExecutionPolicy -Scope CurrentUser
 claude --version
-codex --version                     # Codex CLI, from machine_setup.py fix --tools
+codex --version                     # Codex CLI, from machine_setup.py fix (coding tools)
 oh-my-posh --version
 node --version                      # npm and npx come with it
 python --version                    # the real one, not the Store alias
