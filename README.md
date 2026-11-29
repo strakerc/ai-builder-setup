@@ -54,7 +54,7 @@ session on it, or use a session opened in the desktop app on the PC. If
 neither is possible, give the user the commands to paste into their own
 terminal.
 
-Two conventions carry over once you are on the PC:
+Three conventions carry over once you are on the PC:
 
 - **Call `npm.cmd` and `npx.cmd`, not bare `npm` and `npx`.** In PowerShell
   the bare names resolve to `npm.ps1` and `npx.ps1`, which the execution
@@ -64,6 +64,12 @@ Two conventions carry over once you are on the PC:
 - **Inside the Claude desktop app, go through PowerShell 7** for anything that
   writes to `%APPDATA%`. The app's own shells are sandboxed too (see the note
   under GitHub CLI).
+- **The user runs `configure-claude-permissions.ps1`, not you.** It's the one
+  setup step Claude hands back: it changes Claude Code's own permissions,
+  which Claude doesn't edit even when asked. Give the user the command from
+  *Let Claude push and install* (end of Part 1) and ask them to start a new
+  session afterwards. Until they do, expect `git push`, `winget install` and
+  `npm install -g` to be refused in auto mode.
 
 ---
 
@@ -543,20 +549,42 @@ Note the escaped backslashes. Only do this if you actually see the
 Git Bash even with this set correctly, while the CLI works fine. If that
 happens, it's a known bug, not your configuration.
 
-### Let Claude push and install
+### Let Claude push and install (required)
 
-In auto mode, Claude Code's permission check refuses some of this guide's
-commands outright, with no prompt for you to approve: a `git push` straight
-to `main`, `winget install`, `npm install -g`. Claude then stops and hands
-the command back to you, even after you've said yes in chat. Allow rules in
-`~/.claude\settings.json` let those commands through. From the repo folder:
+**What it does:** `configure-claude-permissions.ps1` adds allow rules to
+`%USERPROFILE%\.claude\settings.json`, the file where Claude Code keeps its
+permissions. The rules let Claude run `git push`, `winget install`,
+`npm install -g` and `install-core-apps.ps1` without being stopped, in both
+of its shells (the Bash tool and the PowerShell tool).
 
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\configure-claude-permissions.ps1
-```
+**Why it's needed:** in auto mode, Claude Code's permission check refuses
+some of this guide's commands outright, with no prompt for you to approve: a
+`git push` straight to `main`, `winget install`, `npm install -g`. Claude
+then stops and hands the command back to you, even after you've said yes in
+chat. With these rules in place, those commands just run.
 
-It adds these rules to `permissions.allow`, once each for the Bash and the
-PowerShell tool, and leaves every other setting alone:
+**It's safe to run:** it backs up the current file first
+(`settings.json.bak-<date>`), keeps every setting already there, and only
+adds rules that are missing, so running it again changes nothing.
+
+**Do this yourself, once per PC:**
+
+1. In PowerShell 7, from the repo folder, run:
+
+   ```powershell
+   pwsh -NoProfile -ExecutionPolicy Bypass -File .\configure-claude-permissions.ps1
+   ```
+
+   To preview the change first without writing anything, add `-DryRun`.
+2. Start a new Claude session. A session that's already open keeps the old
+   permissions until it restarts.
+
+Claude won't do step 1 for you, even if you ask: it doesn't change its own
+permissions. That's deliberate, and it's the one setup step that stays
+yours.
+
+The rules it adds to `permissions.allow`, once each for the Bash and the
+PowerShell tool:
 
 | Rule | Covers |
 |---|---|
@@ -565,13 +593,7 @@ PowerShell tool, and leaves every other setting alone:
 | `npm install -g *` and `npm.cmd install -g *` | Global npm installs such as the Codex CLI |
 | `pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1 *` | The core-apps script, which runs the Claude Code installer |
 
-Add `-DryRun` to print the merged file without writing it. Re-running it
-changes nothing once the rules are in, and it backs up the old file
-(`settings.json.bak-<date>`) before any write. Start a new Claude session
-afterwards so it picks the rules up.
-
-**Run it yourself.** Claude shouldn't change its own permissions, even when
-asked, so this is one step it will give back to you. Two things to know:
+Two things to know:
 
 - `git push *` also allows `git push --force`. If you want force pushes to
   still ask first, add `"Bash(git push --force *)"` and
@@ -1884,6 +1906,13 @@ git config --global user.email      # the noreply address, not a real one
 If every line looks right in both 5.1 and 7, you're done. Firefox and the
 Claude and Codex desktop apps have no CLI check: `install-core-apps.ps1`
 reports each as `[ok]` when it's installed.
+
+Check Claude's permissions once (end of Part 1). This should print
+`already has all 10 rules. Nothing to change.`:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\configure-claude-permissions.ps1 -DryRun
+```
 
 If you also set up Part 7, `opencode --version` is the equivalent check —
 left out of the count above since OpenCode is optional.
