@@ -2,13 +2,14 @@
 #
 # Each [[item]] has:
 #   id, name      short id and display name
-#   tier          check | core | coding-tool | optional | optional-paid | secrets | shell-history
+#   tier          check | core | coding-tool | optional | optional-paid | secrets | default-shell | shell-history
 #                   check: reported only, never installed by itself
 #                   core: offered by `fix`
 #                   coding-tool: offered by `fix` as a pick-list
 #                   optional: free but heavy or niche, offered by `fix` as a pick-list
 #                   optional-paid: paid tools, offered by `fix` as a pick-list
 #                   secrets: secrets managers; `fix` asks for one (choice = option id)
+#                   default-shell: which shell Windows Terminal opens; `fix` asks (choice = option id)
 #                   shell-history: history search tools; `fix` asks for one (choice = option id)
 #   blurb         one line on what it is, shown when `fix` asks
 #   note          optional, shown next to the result
@@ -16,7 +17,8 @@
 #   status        "n/a" when the OS has no equivalent (then nothing else needed)
 #   brew / cask   Homebrew formula / cask name (Mac)
 #   winget        winget id (Windows)
-#   run           shell commands to run instead (sh on Mac, PowerShell on Windows)
+#   run           shell commands to run instead (sh on Mac, PowerShell on Windows);
+#                 {repo} is this repo's folder and {python} the Python running the script
 #   after         extra commands run after a successful install
 #   rerun_after   true: if it's already installed when picked, run `after` again
 #   manual        a step the person does by hand (printed, never run)
@@ -28,6 +30,7 @@
 #                   detect_plugin    Claude Code plugin name (before the @)
 #                   detect_skill     skill folder under ~/.claude/skills or ~/.agents/skills
 #                   detect_gh_ext    text in `gh extension list`
+#                   detect_wt_default  true: Windows Terminal already opens PowerShell 7
 #   version_cmd, min_version   for items that need at least some version
 #   sub_skills    skills reported under this item (from detect_skill rules)
 #   verified      false when a name or command hasn't been confirmed yet
@@ -39,7 +42,7 @@
 # What `fix` explains before each step. kind: each (y/n per missing item),
 # many (pick any by number, 'all' or 'none'), one (pick one option or 'none').
 # A kind-one choice also has `none` (the last line), and each option an id,
-# name and blurb. An option with installs_nothing = true has no items; fix
+# name and blurb (plus verb, when "Installs" is the wrong word). An option with installs_nothing = true has no items; fix
 # prints its tips_mac or tips_windows instead.
 
 [choice.core]
@@ -90,6 +93,25 @@ blurb = "Polished apps and the op CLI. Pick it only if you already pay for it."
 id = "infisical"
 name = "Infisical (free tier)"
 blurb = "Built for developer secrets per project and environment; CLI only, cloud account needed."
+
+[choice.default-shell]
+title = "Default shell in Windows Terminal"
+kind = "one"
+default = "pwsh"
+none = "None: leave Windows Terminal's default as it is"
+why = """Which shell a new Windows Terminal tab opens. Windows has three: Command Prompt (cmd),
+Windows PowerShell 5.1 (the old one that ships with Windows) and PowerShell 7 (pwsh, the
+modern one these guides use). Agents, Atuin and the PowerShell profile tips all expect
+PowerShell 7; Command Prompt has no Atuin at all. This changes one setting in Windows
+Terminal's settings.json, after backing the file up, and touches nothing else. You can
+still open the others from the tab menu. On a Mac there's nothing to decide: zsh is the
+default everywhere."""
+
+[[choice.default-shell.option]]
+id = "pwsh"
+name = "PowerShell 7 (the default)"
+blurb = "New tabs open PowerShell 7, with your profile and Atuin loaded."
+verb = "Changes"
 
 [choice.shell-history]
 title = "Shell history"
@@ -692,6 +714,21 @@ manual = "Sign in: infisical login"
 winget = "infisical.infisical"
 detect_cmd = ["infisical"]
 manual = "Sign in: infisical login"
+
+# ---------------------------------------------------------------- default shell (pick one)
+
+[[item]]
+id = "wt-default-pwsh"
+name = "PowerShell 7 as Windows Terminal's default"
+tier = "default-shell"
+choice = "pwsh"
+note = "Needs PowerShell 7 (winget install Microsoft.PowerShell) and Windows Terminal opened once."
+[item.mac]
+status = "n/a"
+note = "zsh is already the default shell on a Mac."
+[item.windows]
+run = ['& "{python}" "{repo}/tools/terminal_default.py" --apply']
+detect_wt_default = true
 
 # ---------------------------------------------------------------- shell history (pick one)
 

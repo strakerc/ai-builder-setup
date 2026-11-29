@@ -60,7 +60,8 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    missing core tool, then pick-lists for coding tools (Claude, Codex,
    OpenCode, Zed, Orca), optional extras (Docker), and paid tools (Cursor,
    CodeRabbit), then a secrets manager (Bitwarden by default, 1Password,
-   Infisical, or none), then shell history (the built-in Ctrl+R by default,
+   Infisical, or none), then, on Windows, which shell Windows Terminal opens
+   (PowerShell 7 by default, or leave it), then shell history (the built-in Ctrl+R by default,
    Atuin, or none). Each step explains what it's deciding and every one
    can be skipped. `--step NAME` runs just one; `--dry-run` shows the
    commands without running them.

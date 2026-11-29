@@ -8,8 +8,8 @@ needs Python 3.12+.
   python machine_setup.py check           report what's installed (changes nothing)
   python machine_setup.py fix             walk through each choice: core tools (y/n each),
                                           coding tools, optional extras, paid tools, secrets manager,
-                                          shell history
-  python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets or history
+                                          default shell (Windows), shell history
+  python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets, shell or history
   python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
   python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
 
@@ -40,13 +40,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
-from tools import claude_permissions, install_rules  # noqa: E402
+from tools import claude_permissions, install_rules, terminal_default  # noqa: E402
 
 CATALOG = REPO / "catalog.toml"
-TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "shell-history")
+TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
+         "shell-history")
 STEPS = {"core": "core", "tools": "coding-tool", "extras": "optional", "paid": "optional-paid",
-         "secrets": "secrets", "history": "shell-history"}
-PICK_ONE = ("secrets", "shell-history")   # tiers where `fix` asks for one option (or none)
+         "secrets": "secrets", "shell": "default-shell", "history": "shell-history"}
+PICK_ONE = ("secrets", "default-shell", "shell-history")   # tiers where `fix` asks for one option (or none)
 WINGET_FLAGS = "--exact --accept-package-agreements --accept-source-agreements"
 
 
@@ -281,6 +282,8 @@ def detect(spec: dict, probe: Probe) -> Result:
         found = probe.plugin_enabled(spec["detect_plugin"])
     if not found and spec.get("detect_skill"):
         found = any(probe.skill(s) for s in spec["detect_skill"])
+    if not found and spec.get("detect_wt_default") and probe.os == "windows":
+        found = terminal_default.is_default()
     if not found and spec.get("detect_gh_ext"):
         found = any(e in probe.gh_extensions() for e in spec["detect_gh_ext"])
     if not found:
@@ -329,6 +332,7 @@ def report(items: list[dict], os_name: str, probe: Probe, out=print) -> dict[str
                 "optional": "Optional extras (fix lets you pick)",
                 "optional-paid": "Optional, paid (fix lets you pick, or check --optional to list)",
                 "secrets": "Secrets manager (fix asks which one, if any)",
+                "default-shell": "Default shell (fix asks, Windows only)",
                 "shell-history": "Shell history (fix asks which, if any)"}
     for tier in TIERS:
         group = items_for(items, (tier,))
@@ -424,7 +428,7 @@ def pick_one(choice: dict, items: list[dict], statuses: dict[str, Result], inp=i
         mark = f"  [installed: {', '.join(have)}]" if have else ""
         out(f"  {n:>2}. {opt['name']}{mark}")
         out(f"      {opt['blurb']}")
-        out(f"      Installs: {', '.join(it['name'] for it in parts) or 'nothing'}")
+        out(f"      {opt.get('verb', 'Installs')}: {', '.join(it['name'] for it in parts) or 'nothing'}")
     out(f"  {len(options) + 1:>2}. {choice.get('none', 'None')}")
     dn = next((n for n, o in enumerate(options, 1) if o["id"] == default), None)
     hint = f" (Enter = {dn})" if dn else ""
@@ -454,9 +458,14 @@ def run_command(cmd: str, os_name: str) -> int:
     return subprocess.run(argv).returncode
 
 
+def fill(cmd: str) -> str:
+    """Put this repo's folder and this Python into a catalog command ({repo}, {python})."""
+    return cmd.replace("{repo}", str(REPO)).replace("{python}", sys.executable)
+
+
 def install_item(it: dict, os_name: str, dry_run: bool, out=print) -> None:
     spec = it[os_name]
-    cmds = install_commands(spec, os_name) + spec.get("after", [])
+    cmds = [fill(c) for c in install_commands(spec, os_name) + spec.get("after", [])]
     for cmd in cmds:
         if dry_run:
             out(f"  Would run: {cmd}")
@@ -527,6 +536,10 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
                 else:
                     out(f"  Skipped {it['name']}.")
         elif tier in PICK_ONE:
+            if group and all(it[os_name].get("status") == "n/a" for it in group):
+                explain(choice, out)
+                out("Nothing to decide on this OS: " + (group[0][os_name].get("note") or "it doesn't apply here."))
+                continue
             picked_id = pick_one(choice, group, statuses, inp, out)
             step_name = next(k for k, v in STEPS.items() if v == tier)
             if picked_id is None:

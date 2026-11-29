@@ -397,7 +397,7 @@ scrollable area, and let it auto-scroll and stitch before saving.
 ### Everything else: the setup runner
 
 The rest of the tools (Firefox, Claude and Codex, the CLIs and desktop apps,
-Go, Docker, Zed, a secrets manager, shell history search, the Claude plugins and shared skills, and more) come from
+Go, Docker, Zed, a secrets manager, PowerShell 7 as Windows Terminal's default, shell history search, the Claude plugins and shared skills, and more) come from
 the repo's cross-OS runner, `machine_setup.py`. It needs the Python from the
 step above. The list it works from is [`catalog.toml`](../catalog.toml):
 each item, how it's detected on Windows and on a Mac, and how it's installed.
@@ -407,7 +407,7 @@ From the repo's root folder:
 ```powershell
 python machine_setup.py check                       # report only, changes nothing
 python machine_setup.py fix                         # walks through every choice below
-python machine_setup.py fix --step secrets          # just one step: core, tools, extras, paid, secrets or history
+python machine_setup.py fix --step secrets          # just one step: core, tools, extras, paid, secrets, shell or history
 python machine_setup.py fix --dry-run               # show the commands, run nothing
 ```
 
@@ -441,6 +441,16 @@ and a line on each option, and every step can be skipped (`n` or `none`):
   add `--apply`. The map of Worker, secret name and Bitwarden item is a TOML
   file you keep outside the repo; start from
   [`shared/worker-secrets.example.toml`](../shared/worker-secrets.example.toml).
+- **Default shell** (PowerShell 7, or leave it): makes PowerShell 7 the
+  profile Windows Terminal opens new tabs with. Without it a tab can open
+  Command Prompt or Windows PowerShell 5.1 (see "there are two PowerShells"
+  below), where your PowerShell 7 profile doesn't load and, in Command Prompt,
+  Atuin doesn't work at all. It runs
+  [`tools/terminal_default.py`](../tools/terminal_default.py), which backs up
+  Windows Terminal's `settings.json` next to itself (`settings.json.bak-<time>`)
+  and changes only its `defaultProfile`, to the PowerShell 7 profile's guid.
+  Needs PowerShell 7 installed and Windows Terminal opened once. Run
+  `python tools/terminal_default.py` on its own to see what it would change.
 - **Shell history** (one or none): the built-in Ctrl+R, the default, installs
   nothing. It's PSReadLine's reverse search, which comes with PowerShell; `fix`
   prints where the history file is and the one `Set-PSReadLineOption` line that

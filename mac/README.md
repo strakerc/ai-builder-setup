@@ -172,7 +172,7 @@ Then, from the repo's root folder:
 ```zsh
 python3 machine_setup.py check            # report only, changes nothing
 python3 machine_setup.py fix              # walks through every choice, each with an explanation
-python3 machine_setup.py fix --step tools # just one step: core, tools, extras, paid, secrets or history
+python3 machine_setup.py fix --step tools # just one step: core, tools, extras, paid, secrets, shell or history
 python3 machine_setup.py rules            # working rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
 python3 machine_setup.py permissions      # Claude Code permission rules: run this one yourself
 ```
