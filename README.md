@@ -543,6 +543,43 @@ Note the escaped backslashes. Only do this if you actually see the
 Git Bash even with this set correctly, while the CLI works fine. If that
 happens, it's a known bug, not your configuration.
 
+### Let Claude push and install
+
+In auto mode, Claude Code's permission check refuses some of this guide's
+commands outright, with no prompt for you to approve: a `git push` straight
+to `main`, `winget install`, `npm install -g`. Claude then stops and hands
+the command back to you, even after you've said yes in chat. Allow rules in
+`~/.claude\settings.json` let those commands through. From the repo folder:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\configure-claude-permissions.ps1
+```
+
+It adds these rules to `permissions.allow`, once each for the Bash and the
+PowerShell tool, and leaves every other setting alone:
+
+| Rule | Covers |
+|---|---|
+| `git push *` | Pushing to your repos, including straight to `main` |
+| `winget install *` | Every winget install in Prerequisites |
+| `npm install -g *` and `npm.cmd install -g *` | Global npm installs such as the Codex CLI |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1 *` | The core-apps script, which runs the Claude Code installer |
+
+Add `-DryRun` to print the merged file without writing it. Re-running it
+changes nothing once the rules are in, and it backs up the old file
+(`settings.json.bak-<date>`) before any write. Start a new Claude session
+afterwards so it picks the rules up.
+
+**Run it yourself.** Claude shouldn't change its own permissions, even when
+asked, so this is one step it will give back to you. Two things to know:
+
+- `git push *` also allows `git push --force`. If you want force pushes to
+  still ask first, add `"Bash(git push --force *)"` and
+  `"PowerShell(git push --force *)"` to `permissions.ask` by hand.
+- `irm https://claude.ai/install.ps1 | iex` on its own is deliberately not
+  allowed: a rule for `iex` would let Claude run any downloaded script. The
+  `install-core-apps.ps1` rule covers the Claude Code install instead.
+
 ---
 
 ## Part 2: Create your profile files
