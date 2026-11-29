@@ -383,6 +383,57 @@ so it finishes first-run setup, then use `Capture` → `Scrolling capture` (or
 its hotkey, configurable in ShareX's settings), drag a region over the
 scrollable area, and let it auto-scroll and stitch before saving.
 
+### Firefox, Claude and Codex (CLIs and desktop apps)
+
+Run `install-core-apps.ps1` from the repo folder once Node.js is in (the
+Codex CLI installs through npm):
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1
+```
+
+It checks five things: Firefox, Claude Code (the `claude` CLI), the Claude
+desktop app, the Codex CLI and the Codex desktop app. Anything already
+installed is reported as `[ok]` and left alone. For each one that's missing
+it asks `Install <name> now? [y/n]` and installs only on a `y`:
+
+| App | Detected by | Installed with |
+|---|---|---|
+| Firefox | App Paths registry key or `Program Files\Mozilla Firefox` | `winget install --id Mozilla.Firefox --exact` |
+| Claude Code (CLI) | `claude` on PATH or `%USERPROFILE%\.local\bin\claude.exe` | `irm https://claude.ai/install.ps1 \| iex`, plus the PATH fix from Part 1 |
+| Claude desktop app | Store package `AnthropicPBC.Claude`, or `%LOCALAPPDATA%\AnthropicClaude` / an uninstall entry named `Claude` (older installer) | `winget install --id Anthropic.Claude --exact` |
+| Codex CLI | `codex` on PATH or `%APPDATA%\npm\codex.cmd` | `npm install -g @openai/codex` |
+| Codex desktop app | Store package `OpenAI.Codex` | `winget install --id OpenAI.ChatGPT --exact` |
+
+The CLIs and the desktop apps are checked separately, because neither gives
+you the other: the desktop apps don't put `claude` or `codex` on PATH, and
+the CLIs don't add a Start menu app. If you have only one of a pair, the
+script offers the other.
+
+The Codex desktop app shows up as **ChatGPT** in winget and the Microsoft
+Store (its package is still `OpenAI.Codex`), which is why it installs from
+`OpenAI.ChatGPT`. The winget id `OpenAI.Codex` is the CLI, not the app.
+
+`-ExecutionPolicy Bypass` lets it run before Part 2 Step 2 sets the policy.
+Open a new terminal afterwards so the new PATH entries apply.
+
+To see the prompts without installing anything, add `-DryRun`:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1 -DryRun
+```
+
+It treats every app as missing (and says what it actually found), asks the
+same y/n questions, and on a `y` only prints the install command it would
+have run.
+
+> **If Claude is doing this setup**, run this on the user's PC, not in the
+> cloud sandbox (see *If Claude is running this setup* at the top). The y/n
+> prompts are the user's to answer, and `Read-Host` would hang in a
+> non-interactive shell. Check each app the way the table above does, ask the
+> user in chat which missing ones to install, and run only those install
+> commands (`npm.cmd install -g @openai/codex` for the Codex CLI).
+
 ---
 
 ## Read this first: there are two PowerShells
@@ -1782,6 +1833,7 @@ $PROFILE                            # which file does this edition use
 Test-Path $PROFILE                  # does it exist
 Get-ExecutionPolicy -Scope CurrentUser
 claude --version
+codex --version                     # Codex CLI, from install-core-apps.ps1
 oh-my-posh --version
 node --version                      # npm and npx come with it
 python --version                    # the real one, not the Store alias
@@ -1792,7 +1844,9 @@ git config --global user.email      # the noreply address, not a real one
 (less --version)[0]                 # shim resolves
 ```
 
-If every line looks right in both 5.1 and 7, you're done.
+If every line looks right in both 5.1 and 7, you're done. Firefox and the
+Claude and Codex desktop apps have no CLI check: `install-core-apps.ps1`
+reports each as `[ok]` when it's installed.
 
 If you also set up Part 7, `opencode --version` is the equivalent check —
 left out of the count above since OpenCode is optional.
