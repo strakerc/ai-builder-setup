@@ -655,9 +655,23 @@ function prompt {
     Write-Host -NoNewline ($esc + ']9;9;"' + (Convert-Path $PWD) + '"' + $esc + '\')
     & $Global:__OriginalPrompt
 }
+
+# Straker's ridiculous shortcuts: go up 1-5 folders
+function u     { Set-Location .. }
+function uu    { Set-Location ..\.. }
+function uuu   { Set-Location ..\..\.. }
+function uuuu  { Set-Location ..\..\..\.. }
+function uuuuu { Set-Location ..\..\..\..\.. }
 ```
 
 Save and close.
+
+The `u` to `uuuuu` lines port the Mac `.zshrc` shortcuts (`alias u="cd ../"`
+and so on): each extra `u` goes up one more folder. They're functions, not
+aliases, because a PowerShell alias can only name a command and can't carry
+arguments like `..\..`. None of the five names is taken in 5.1 or 7. Windows
+Terminal still follows you: the `prompt` above runs after every command,
+including these. At the drive root they just stay put, with no error.
 
 ### Step 5 — Reload without opening a new tab
 
@@ -1901,6 +1915,7 @@ gh auth status                      # gh installed and logged in
 git config --global user.email      # the noreply address, not a real one
 (vim --version)[0]                  # on PATH in this shell
 (less --version)[0]                 # shim resolves
+cd $env:USERPROFILE; u; (Get-Location).Path   # C:\Users, so the u shortcuts loaded
 ```
 
 If every line looks right in both 5.1 and 7, you're done. Firefox and the
