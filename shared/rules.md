@@ -24,6 +24,11 @@ These apply in every repo unless the repo's own instructions say otherwise.
 - The PR description has a validation section: the automated checks that ran,
   the manual checks, how a reviewer can try it, which reviews ran, and
   labelled before/after screenshots for anything visible.
+- For anything that runs in a browser, test it in Chrome and Firefox. Test
+  Safari too: on a Mac use Safari itself, and elsewhere use Playwright's
+  WebKit. Edge uses the same engine as Chrome, so test it separately only
+  when the repo or the person asks. Say in the validation section which
+  browsers you tested.
 
 ## Staying up to date
 
