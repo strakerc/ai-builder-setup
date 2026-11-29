@@ -398,8 +398,9 @@ Codex CLI installs through npm):
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1
 ```
 
-It checks five things: Firefox, Claude Code (the `claude` CLI), the Claude
-desktop app, the Codex CLI and the Codex desktop app. Anything already
+It checks six things: Firefox, Claude Code (the `claude` CLI), Matt Pocock's
+skills for Claude Code, the Claude desktop app, the Codex CLI and the Codex
+desktop app. Anything already
 installed is reported as `[ok]` and left alone. For each one that's missing
 it asks `Install <name> now? [y/n]` and installs only on a `y`:
 
@@ -407,6 +408,7 @@ it asks `Install <name> now? [y/n]` and installs only on a `y`:
 |---|---|---|
 | Firefox | App Paths registry key or `Program Files\Mozilla Firefox` | `winget install --id Mozilla.Firefox --exact` |
 | Claude Code (CLI) | `claude` on PATH or `%USERPROFILE%\.local\bin\claude.exe` | `irm https://claude.ai/install.ps1 \| iex`, plus the PATH fix from Part 1 |
+| Matt Pocock's skills (Claude Code plugin) | `claude plugin list` shows `mattpocock-skills` or `skills-for-real-engineers`, enabled | `claude plugin install skills-for-real-engineers@anthropic-plugin-directory` |
 | Claude desktop app | Store package `AnthropicPBC.Claude`, or `%LOCALAPPDATA%\AnthropicClaude` / an uninstall entry named `Claude` (older installer) | `winget install --id Anthropic.Claude --exact` |
 | Codex CLI | `codex` on PATH or `%APPDATA%\npm\codex.cmd` | `npm install -g @openai/codex` |
 | Codex desktop app | Store package `OpenAI.Codex` | `winget install --id OpenAI.ChatGPT --exact` |
@@ -415,6 +417,16 @@ The CLIs and the desktop apps are checked separately, because neither gives
 you the other: the desktop apps don't put `claude` or `codex` on PATH, and
 the CLIs don't add a Start menu app. If you have only one of a pair, the
 script offers the other.
+
+[Matt Pocock's skills](https://github.com/mattpocock/skills) are a set of
+Claude Code skills for real engineering work: grilling a plan, TDD, code
+review, diagnosing bugs, domain modelling and more. The plugin directory
+lists them as `skills-for-real-engineers`. If you've added them to your
+claude.ai account, they sync to Claude Code on their own as
+`mattpocock-skills@synced`, and the script counts that as installed rather
+than adding a second copy. The check needs `claude` on PATH, so it runs
+after Claude Code; start a new Claude session after installing so the skills
+load.
 
 The Codex desktop app shows up as **ChatGPT** in winget and the Microsoft
 Store (its package is still `OpenAI.Codex`), which is why it installs from

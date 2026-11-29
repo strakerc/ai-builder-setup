@@ -1,8 +1,9 @@
 # install-core-apps.ps1
 #
-# Checks for Firefox, Claude Code (CLI), the Claude desktop app, the Codex
-# CLI and the Codex desktop app. For each one that is missing, asks y/n
-# before installing it. Nothing is installed without a "y".
+# Checks for Firefox, Claude Code (CLI), Matt Pocock's skills (a Claude Code
+# plugin), the Claude desktop app, the Codex CLI and the Codex desktop app.
+# For each one that is missing, asks y/n before installing it. Nothing is
+# installed without a "y".
 #
 # The CLIs and the desktop apps are checked separately: having the Claude or
 # Codex desktop app does not give you the `claude` or `codex` command, and
@@ -102,6 +103,35 @@ function Test-CodexDesktop {
     return (Test-Path "$env:LOCALAPPDATA\Microsoft\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0")
 }
 
+$PocockIds = @('mattpocock-skills', 'skills-for-real-engineers')
+$PocockInstallId = 'skills-for-real-engineers@anthropic-plugin-directory'
+
+function Test-PocockSkills {
+    # Matt Pocock's skills (https://github.com/mattpocock/skills). The plugin
+    # directory lists them as skills-for-real-engineers; a copy synced from
+    # your claude.ai account shows up as mattpocock-skills@synced. Either one
+    # counts, as long as it is enabled.
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { return $false }
+    try {
+        $raw = (& claude plugin list --json 2>$null) -join "`n"
+        $list = $raw | ConvertFrom-Json
+    } catch { return $false }
+    $installed = if ($list.PSObject.Properties['installed']) { $list.installed } else { $list }
+    foreach ($p in @($installed)) {
+        $name = ($p.id -split '@')[0]
+        if (($PocockIds -contains $name) -and ($p.enabled -ne $false)) { return $true }
+    }
+    return $false
+}
+
+function Install-PocockSkills {
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        Write-Warning 'claude not found. Install Claude Code (the item above) first, then re-run this script.'
+        return
+    }
+    claude plugin install $PocockInstallId
+}
+
 function Install-WingetPackage([string]$Id, [string]$Fallback) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         Write-Warning "winget not found. $Fallback"
@@ -140,6 +170,11 @@ $apps = @(
        Install = { Install-ClaudeCode }
        Command = 'Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression'
        Verify = 'claude --version' },
+    @{ Name = "Matt Pocock's skills (Claude Code plugin)"
+       Test = { Test-PocockSkills }
+       Install = { Install-PocockSkills }
+       Command = 'claude plugin install skills-for-real-engineers@anthropic-plugin-directory'
+       Verify = 'claude plugin list' },
     @{ Name = 'Claude desktop app'
        Test = { Test-ClaudeDesktop }
        Install = { Install-WingetPackage 'Anthropic.Claude' 'Download it from https://claude.ai/download instead.' }
