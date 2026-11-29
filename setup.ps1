@@ -18,11 +18,13 @@ $onMac     = (Test-Path variable:IsMacOS) -and $IsMacOS
 if ($onWindows) {
     Write-Host 'This is Windows. Follow windows/README.md.'
     Write-Host ''
-    Write-Host 'Scripts, run from the repo root in PowerShell 7:'
-    Write-Host '  pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1'
-    Write-Host '  pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\configure-claude-permissions.ps1'
+    Write-Host 'Then, from the repo root, once Python 3.12+ is installed:'
+    Write-Host '  python machine_setup.py check'
+    Write-Host '  python machine_setup.py fix --tools'
+    Write-Host '  python machine_setup.py rules'
+    Write-Host '  python machine_setup.py permissions'
     Write-Host ''
-    Write-Host 'Run configure-claude-permissions.ps1 yourself; Claude will not change its own permissions.'
+    Write-Host 'Run the permissions step yourself; Claude will not change its own permissions.'
 } elseif ($onMac) {
     Write-Host 'Wrong OS for setup.ps1: this is a Mac. Use ./setup.sh in Terminal instead,'
     Write-Host 'and follow mac/README.md.'

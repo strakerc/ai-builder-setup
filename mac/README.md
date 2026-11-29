@@ -137,7 +137,49 @@ new tab. Check with:
 brew --version
 ```
 
-## 6. Claude Code (and an editor)
+## 6. Python and the setup runner
+
+The repo's cross-OS runner, `machine_setup.py`, installs most of what's
+left: Git and the GitHub CLI (with gh-stack), jq, mise, direnv, Go, FFmpeg,
+Node.js, Mermaid CLI, dbmate, libpq, tmux, Bun, Firefox, Docker Desktop, VS
+Code, Zed, Ghostty, the find-skills skill, and the Matt Pocock and
+Impeccable Claude Code plugins. The full list, with the Homebrew name for
+each, is [`catalog.toml`](../catalog.toml).
+
+It needs Python 3.12 or newer. The `python3` that comes with macOS is older,
+so install one first:
+
+```zsh
+brew install python@3.13
+python3 --version
+```
+
+Then, from the repo's root folder:
+
+```zsh
+python3 machine_setup.py check            # report only, changes nothing
+python3 machine_setup.py fix --tools      # y/n for each missing item, then pick coding tools
+python3 machine_setup.py fix --optional   # also offer the paid tools
+python3 machine_setup.py rules            # working rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
+python3 machine_setup.py permissions      # Claude Code permission rules: run this one yourself
+```
+
+Add `--dry-run` to any of them to see the commands without running them.
+The repo README's [Step 1](../README.md#step-1-run-the-setup-runner) says
+what each step does.
+
+The coding tools pick-list has the Claude desktop app, Claude Code, the
+Codex desktop app (the `chatgpt` cask; not yet confirmed on a Mac), the Codex
+CLI, OpenCode (CLI and desktop app) and [Orca](https://orca.dev/). Picking
+Orca also installs its computer-use and orchestration skills. Orca sets up
+its own Claude Code, Codex and OpenCode hooks and status (Settings > Agents).
+Two things are by hand: computer-use (beta) needs Accessibility and Screen
+Recording for Orca in System Settings > Privacy & Security, and orchestration
+has to be turned on in Orca Settings > Experimental.
+
+## 7. Claude Code (and an editor)
+
+The runner installs Claude Code if you pick it. By hand, it's:
 
 ```zsh
 brew install --cask claude-code
@@ -149,7 +191,7 @@ Code). Set a colour scheme you can read before anything else; Straker uses
 Solarized Dark. Claude Code also has its own desktop app, and OpenCode is
 another option.
 
-## 7. Git and your private email
+## 8. Git and your private email
 
 ```zsh
 brew install git
@@ -169,7 +211,7 @@ To push over SSH you'll also need a key: see GitHub's
 [SSH instructions](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)
 (or your Git host's equivalent).
 
-## 8. Vim
+## 9. Vim
 
 Don't hand-roll a vimrc: use [amix/vimrc](https://github.com/amix/vimrc).
 
@@ -187,7 +229,7 @@ and quit when it's the last window left). From the repo's root folder:
 cp shared/my_configs.vim ~/.vim_runtime/my_configs.vim
 ```
 
-## 9. Optional: move Claude Cowork sessions from an old Mac
+## 10. Optional: move Claude Cowork sessions from an old Mac
 
 The desktop app keeps Cowork sessions locally and there's no official
 migration. To carry them over:
@@ -203,7 +245,7 @@ Projects don't come across: recreate them from the context files in their
 folders. Your connectors follow your account. (Using Cowork through claude.ai
 and the mobile app avoids all this, since sessions are saved in the cloud.)
 
-## 10. Optional: Mermaid CLI for diagrams
+## 11. Optional: Mermaid CLI for diagrams
 
 If Claude draws Mermaid diagrams for you, the CLI lets it render and check
 its own output instead of you screenshotting each attempt:
@@ -239,4 +281,11 @@ git --version
 git config --global user.email      # the noreply address, not a real one
 vim --version | head -1
 cd ~/Documents && u && pwd          # your home folder: the shortcuts loaded
+```n
+Then, once, from the repo's root folder:
+
+```zsh
+python3 machine_setup.py check                    # everything [ok], [n/a] or [manual]
+python3 machine_setup.py permissions --dry-run    # ends "Nothing to change."
+python3 machine_setup.py rules --dry-run          # "rules already up to date" for both files
 ```

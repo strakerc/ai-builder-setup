@@ -69,7 +69,7 @@ Three conventions carry over once you are on the PC:
 - **Inside the Claude desktop app, go through PowerShell 7** for anything that
   writes to `%APPDATA%`. The app's own shells are sandboxed too (see the note
   under GitHub CLI).
-- **The user runs `configure-claude-permissions.ps1`, not you.** It's the one
+- **The user runs `python machine_setup.py permissions`, not you.** It's the one
   setup step Claude hands back: it changes Claude Code's own permissions,
   which Claude doesn't edit even when asked. Give the user the command from
   *Let Claude push and install* (end of Part 1) and ask them to start a new
@@ -394,68 +394,66 @@ so it finishes first-run setup, then use `Capture` → `Scrolling capture` (or
 its hotkey, configurable in ShareX's settings), drag a region over the
 scrollable area, and let it auto-scroll and stitch before saving.
 
-### Firefox, Claude and Codex (CLIs and desktop apps)
+### Everything else: the setup runner
 
-Run `windows\install-core-apps.ps1` from the repo's root folder once Node.js
-is in (the Codex CLI installs through npm):
+The rest of the tools (Firefox, Claude and Codex, the CLIs and desktop apps,
+Go, Docker, Zed, the Claude plugins and shared skills, and more) come from
+the repo's cross-OS runner, `machine_setup.py`. It needs the Python from the
+step above. The list it works from is [`catalog.toml`](../catalog.toml):
+each item, how it's detected on Windows and on a Mac, and how it's installed.
+
+From the repo's root folder:
+
+```powershell
+python machine_setup.py check                       # report only, changes nothing
+python machine_setup.py fix                         # y/n for each missing core item
+python machine_setup.py fix --tools                 # also pick coding tools from a list
+python machine_setup.py fix --optional              # also offer the paid tools
+python machine_setup.py fix --dry-run --tools       # show the commands, run nothing
+```
+
+The old command still works and does the same as `fix`:
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1
 ```
 
-It checks six things: Firefox, Claude Code (the `claude` CLI), Matt Pocock's
-skills for Claude Code, the Claude desktop app, the Codex CLI and the Codex
-desktop app. Anything already
-installed is reported as `[ok]` and left alone. For each one that's missing
-it asks `Install <name> now? [y/n]` and installs only on a `y`:
+What `fix` covers:
 
-| App | Detected by | Installed with |
-|---|---|---|
-| Firefox | App Paths registry key or `Program Files\Mozilla Firefox` | `winget install --id Mozilla.Firefox --exact` |
-| Claude Code (CLI) | `claude` on PATH or `%USERPROFILE%\.local\bin\claude.exe` | `irm https://claude.ai/install.ps1 \| iex`, plus the PATH fix from Part 1 |
-| Matt Pocock's skills (Claude Code plugin) | `claude plugin list` shows `mattpocock-skills` or `skills-for-real-engineers`, enabled | `claude plugin install skills-for-real-engineers@anthropic-plugin-directory` |
-| Claude desktop app | Store package `AnthropicPBC.Claude`, or `%LOCALAPPDATA%\AnthropicClaude` / an uninstall entry named `Claude` (older installer) | `winget install --id Anthropic.Claude --exact` |
-| Codex CLI | `codex` on PATH or `%APPDATA%\npm\codex.cmd` | `npm install -g @openai/codex` |
-| Codex desktop app | Store package `OpenAI.Codex` | `winget install --id OpenAI.ChatGPT --exact` |
+- **Core**, one y/n each: Git, GitHub CLI and its gh-stack extension, jq,
+  mise, direnv, Go, FFmpeg, Node.js LTS, Mermaid CLI, dbmate, the PostgreSQL
+  client, Bun, Python, Firefox, Docker Desktop, VS Code, Zed, Windows
+  Terminal, the find-skills skill, and the Matt Pocock and Impeccable Claude
+  Code plugins.
+- **Coding tools** (`--tools`), picked by number: the Claude desktop app,
+  Claude Code CLI, Codex desktop app, Codex CLI, OpenCode CLI and desktop
+  app, and Orca. Picking Orca also installs its computer-use and
+  orchestration skills.
+- **Paid** (`--optional`): Cursor, CodeRabbit CLI, 1Password and its CLI.
 
-The CLIs and the desktop apps are checked separately, because neither gives
-you the other: the desktop apps don't put `claude` or `codex` on PATH, and
-the CLIs don't add a Start menu app. If you have only one of a pair, the
-script offers the other.
+Notes:
 
-[Matt Pocock's skills](https://github.com/mattpocock/skills) are a set of
-Claude Code skills for real engineering work: grilling a plan, TDD, code
-review, diagnosing bugs, domain modelling and more. The plugin directory
-lists them as `skills-for-real-engineers`. If you've added them to your
-claude.ai account, they sync to Claude Code on their own as
-`mattpocock-skills@synced`, and the script counts that as installed rather
-than adding a second copy. The check needs `claude` on PATH, so it runs
-after Claude Code; start a new Claude session after installing so the skills
-load.
+- **The CLIs and the desktop apps are checked separately**, because neither
+  gives you the other: the desktop apps don't put `claude` or `codex` on
+  PATH, and the CLIs don't add a Start menu app.
+- **The Codex desktop app shows up as ChatGPT** in winget and the Microsoft
+  Store (its package is still `OpenAI.Codex`), so it installs from
+  `OpenAI.ChatGPT`. The winget id `OpenAI.Codex` is the CLI.
+- **[Matt Pocock's skills](https://github.com/mattpocock/skills)** (grilling
+  a plan, TDD, code review, diagnosing bugs, domain modelling) are listed in
+  the plugin directory as `skills-for-real-engineers`. A copy synced from
+  your claude.ai account shows as `mattpocock-skills@synced` and counts as
+  installed.
+- **[Orca](https://orca.dev/)** sets up its own Claude Code, Codex and
+  OpenCode hooks and status reporting (Settings > Agents), so this guide
+  doesn't. Two things are by hand: computer-use is in beta and needs Orca to
+  be allowed to control the PC, and orchestration has to be turned on in
+  Orca Settings > Experimental.
+- Open a new terminal afterwards so the new PATH entries apply.
 
-The Codex desktop app shows up as **ChatGPT** in winget and the Microsoft
-Store (its package is still `OpenAI.Codex`), which is why it installs from
-`OpenAI.ChatGPT`. The winget id `OpenAI.Codex` is the CLI, not the app.
-
-`-ExecutionPolicy Bypass` lets it run before Part 2 Step 2 sets the policy.
-Open a new terminal afterwards so the new PATH entries apply.
-
-To see the prompts without installing anything, add `-DryRun`:
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1 -DryRun
-```
-
-It treats every app as missing (and says what it actually found), asks the
-same y/n questions, and on a `y` only prints the install command it would
-have run.
-
-> **If Claude is doing this setup**, run this on the user's PC, not in the
-> cloud sandbox (see *If Claude is running this setup* at the top). The y/n
-> prompts are the user's to answer, and `Read-Host` would hang in a
-> non-interactive shell. Check each app the way the table above does, ask the
-> user in chat which missing ones to install, and run only those install
-> commands (`npm.cmd install -g @openai/codex` for the Codex CLI).
+> **If Claude is doing this setup**, run `check` and show the person what's
+> missing. The y/n prompts and the tools pick-list are theirs to answer: ask
+> in chat, then run `fix` with their answers.
 
 ---
 
@@ -568,11 +566,18 @@ happens, it's a known bug, not your configuration.
 
 ### Let Claude push and install (required)
 
-**What it does:** `configure-claude-permissions.ps1` adds allow rules to
+**What it does:** the runner's `permissions` step adds rules to
 `%USERPROFILE%\.claude\settings.json`, the file where Claude Code keeps its
-permissions. The rules let Claude run `git push`, `winget install`,
-`npm install -g` and `install-core-apps.ps1` without being stopped, in both
-of its shells (the Bash tool and the PowerShell tool).
+permissions:
+
+- **Allow** (both of Claude's shells, Bash and PowerShell): `git push`,
+  `winget install`, `brew install`, `npm install -g`, `npx skills add`, and
+  `python machine_setup.py` (plus the `install-core-apps.ps1` shim). Also the
+  Claude desktop app's tools for watching a pull request's CI, reading other
+  sessions, and archiving sessions.
+- **Ask**: force pushes (`--force`, `-f`, `--force-with-lease`, anywhere in
+  the command) still ask first, even though `git push` is allowed.
+- **Deny**: Claude running the `permissions` step itself.
 
 **Why it's needed:** in auto mode, Claude Code's permission check refuses
 some of this guide's commands outright, with no prompt for you to approve: a
@@ -584,40 +589,42 @@ chat. With these rules in place, those commands just run.
 (`settings.json.bak-<date>`), keeps every setting already there, and only
 adds rules that are missing, so running it again changes nothing.
 
-**Do this yourself, once per PC:**
+**Do this yourself, once per machine:**
 
 1. In PowerShell 7, from the repo's root folder, run:
 
    ```powershell
-   pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\configure-claude-permissions.ps1
+   python machine_setup.py permissions
    ```
 
-   To preview the change first without writing anything, add `-DryRun`.
+   To preview the change first without writing anything, add `--dry-run`.
+   The old command, `pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\configure-claude-permissions.ps1`,
+   does the same.
 2. Start a new Claude session. A session that's already open keeps the old
    permissions until it restarts.
 
 Claude won't do step 1 for you, even if you ask: it doesn't change its own
-permissions. That's deliberate, and it's the one setup step that stays
-yours.
+permissions, and the runner refuses to write when it's started from inside
+Claude Code. That's the one setup step that stays yours.
 
-The rules it adds to `permissions.allow`, once each for the Bash and the
-PowerShell tool:
+`irm https://claude.ai/install.ps1 | iex` on its own is deliberately not
+allowed: a rule for `iex` would let Claude run any downloaded script.
 
-| Rule | Covers |
-|---|---|
-| `git push *` | Pushing to your repos, including straight to `main` |
-| `winget install *` | Every winget install in Prerequisites |
-| `npm install -g *` and `npm.cmd install -g *` | Global npm installs such as the Codex CLI |
-| `pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1 *` | The core-apps script, which runs the Claude Code installer |
+### Rules for Claude and Codex
 
-Two things to know:
+The repo's working rules ([`shared/rules.md`](../shared/rules.md): branch
+first, review before pushing, how to merge, and so on) go into your global
+Claude Code and Codex instructions:
 
-- `git push *` also allows `git push --force`. If you want force pushes to
-  still ask first, add `"Bash(git push --force *)"` and
-  `"PowerShell(git push --force *)"` to `permissions.ask` by hand.
-- `irm https://claude.ai/install.ps1 | iex` on its own is deliberately not
-  allowed: a rule for `iex` would let Claude run any downloaded script. The
-  `install-core-apps.ps1` rule covers the Claude Code install instead.
+```powershell
+python machine_setup.py rules --dry-run   # show the change
+python machine_setup.py rules             # write it
+```
+
+They land between `<!-- machine-setup:rules:start -->` and `end` markers in
+`~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`. Anything else in those files
+is kept, the files are backed up first, and running it again only refreshes
+the marked block.
 
 ---
 
@@ -1919,7 +1926,7 @@ $PROFILE                            # which file does this edition use
 Test-Path $PROFILE                  # does it exist
 Get-ExecutionPolicy -Scope CurrentUser
 claude --version
-codex --version                     # Codex CLI, from install-core-apps.ps1
+codex --version                     # Codex CLI, from machine_setup.py fix --tools
 oh-my-posh --version
 node --version                      # npm and npx come with it
 python --version                    # the real one, not the Store alias
@@ -1931,16 +1938,17 @@ git config --global user.email      # the noreply address, not a real one
 cd $env:USERPROFILE; u; (Get-Location).Path   # C:\Users, so the u shortcuts loaded
 ```
 
-If every line looks right in both 5.1 and 7, you're done. Firefox and the
-Claude and Codex desktop apps have no CLI check: `install-core-apps.ps1`
-reports each as `[ok]` when it's installed.
-
-Check Claude's permissions once (end of Part 1). This should print
-`already has all 10 rules. Nothing to change.`:
+If every line looks right in both 5.1 and 7, you're done. Then, once, from
+the repo's root folder:
 
 ```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\configure-claude-permissions.ps1 -DryRun
+python machine_setup.py check                    # everything [ok], [n/a] or [manual]
+python machine_setup.py permissions --dry-run    # ends "Nothing to change."
+python machine_setup.py rules --dry-run          # "rules already up to date" for both files
 ```
+
+`check` covers what has no command of its own to try, like Firefox and the
+desktop apps.
 
 If you also set up Part 7, `opencode --version` is the equivalent check —
 left out of the count above since OpenCode is optional.

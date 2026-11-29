@@ -14,8 +14,13 @@ case "$os" in
     Darwin)
         echo "This is a Mac. Follow mac/README.md."
         echo ""
-        echo "There are no Mac install scripts yet; the guide gives each command."
-        echo "The guide is untested on a Mac so far."
+        echo "Then, from the repo root, once Python 3.12+ is installed (brew install python@3.13):"
+        echo "  python3 machine_setup.py check"
+        echo "  python3 machine_setup.py fix --tools"
+        echo "  python3 machine_setup.py rules"
+        echo "  python3 machine_setup.py permissions   # run this one yourself"
+        echo ""
+        echo "The Mac guide is untested on a Mac so far."
         ;;
     MINGW*|MSYS*|CYGWIN*)
         echo "Wrong OS for setup.sh: this is Windows ($os)."

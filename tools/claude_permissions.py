@@ -1,0 +1,151 @@
+"""Merge this repo's allow / ask / deny rules into ~/.claude/settings.json.
+
+Why: in auto mode Claude Code refuses some setup commands outright (a push to
+main, global installs) with no prompt to approve. Allow rules let those run;
+ask rules keep force pushes behind a prompt; deny rules stop Claude from
+running the permissions step on itself.
+
+The person runs this themselves. Claude doesn't change its own permissions,
+so the runner refuses to write when it is started from inside Claude Code.
+
+Run through the runner:  python machine_setup.py permissions [--dry-run]
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from pathlib import Path
+
+SHELL_TOOLS = ("Bash", "PowerShell")
+
+# Commands Claude may run without a prompt, for both shell tools.
+ALLOW_COMMANDS = [
+    "git push *",
+    "winget install *",
+    "brew install *",
+    "npm install -g *",
+    "npm.cmd install -g *",
+    "npx skills add *",
+    "npx.cmd skills add *",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\windows\\install-core-apps.ps1 *",
+    "python machine_setup.py *",
+    "python3 machine_setup.py *",
+    "py machine_setup.py *",
+]
+
+# Force pushes still ask first, even though "git push *" is allowed.
+# Ask beats allow, so these win.
+ASK_COMMANDS = [
+    "git push --force*",
+    "git push --force-with-lease*",
+    "git push -f*",
+    "git push * --force*",
+    "git push * --force-with-lease*",
+    "git push * -f*",
+]
+
+# Claude must not run the permissions step itself (deny beats allow).
+# The runner also refuses to write when it sees it's inside Claude Code; these
+# rules are the second line.
+DENY_COMMANDS = [
+    "python machine_setup.py permissions*",
+    "python3 machine_setup.py permissions*",
+    "py machine_setup.py permissions*",
+    "python machine_setup.py * permissions*",
+    "python3 machine_setup.py * permissions*",
+    "py machine_setup.py * permissions*",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\windows\\configure-claude-permissions.ps1*",
+]
+
+# Claude desktop app (Code tab) tools, by the names this laptop's Claude Code
+# exposes: watch a pull request's CI, read other sessions, archive sessions.
+# Archiving is undoable (there's an unarchive tool).
+ALLOW_TOOLS = [
+    "mcp__ccd_pr__get_status",
+    "mcp__ccd_pr__set_monitor",
+    "mcp__ccd_session_mgmt__list_sessions",
+    "mcp__ccd_session_mgmt__get_session",
+    "mcp__ccd_session_mgmt__search_session_transcripts",
+    "mcp__ccd_session_mgmt__archive_session",
+]
+
+
+def wanted_rules() -> dict[str, list[str]]:
+    def shell(cmds):
+        return [f"{tool}({c})" for tool in SHELL_TOOLS for c in cmds]
+    return {
+        "allow": shell(ALLOW_COMMANDS) + list(ALLOW_TOOLS),
+        "ask": shell(ASK_COMMANDS),
+        "deny": shell(DENY_COMMANDS),
+    }
+
+
+def default_path(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".claude" / "settings.json"
+
+
+def merge(settings: dict, rules: dict[str, list[str]] | None = None) -> tuple[dict, dict[str, list[str]]]:
+    """Return (new settings, rules added per list). Never removes anything."""
+    rules = rules or wanted_rules()
+    new = json.loads(json.dumps(settings))  # deep copy
+    perms = new.setdefault("permissions", {})
+    if not isinstance(perms, dict):
+        raise ValueError('"permissions" in settings.json is not an object')
+    added: dict[str, list[str]] = {}
+    for key, items in rules.items():
+        current = perms.setdefault(key, [])
+        if not isinstance(current, list):
+            raise ValueError(f'"permissions.{key}" in settings.json is not a list')
+        for r in items:
+            if r not in current:
+                current.append(r)
+                added.setdefault(key, []).append(r)
+    return new, added
+
+
+def load(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    text = path.read_text(encoding="utf-8-sig")
+    if not text.strip():
+        return {}
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{path} is not valid JSON, so it was left alone: {e}") from e
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} doesn't hold a JSON object, so it was left alone")
+    return data
+
+
+def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[str, list[str]]:
+    path = path or default_path()
+    settings = load(path)
+    new, added = merge(settings)
+    total = sum(len(v) for v in wanted_rules().values())
+    if not added:
+        out(f"[ok] {path} already has all {total} rules. Nothing to change.")
+        return added
+    out(f"Rules to add to {path}:")
+    for key, items in added.items():
+        for r in items:
+            out(f"  + {key}: {r}")
+    text = json.dumps(new, indent=2) + "\n"
+    if dry_run:
+        out("")
+        out("Dry run: settings.json would become:")
+        out(text.rstrip("\n"))
+        out("Dry run: nothing was written.")
+        return added
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        bak = path.with_name(f"{path.name}.bak-{stamp}")
+        shutil.copy2(path, bak)
+        out(f"Backed up the old file to {bak}")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    out(f"Wrote {path}. Start a new Claude session to pick it up.")
+    return added

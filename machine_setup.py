@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""machine_setup.py: check and set up a Windows PC or Mac for building with AI.
+
+Everything it knows about lives in catalog.toml. Standard library only;
+needs Python 3.12+.
+
+  python machine_setup.py                 same as `check`
+  python machine_setup.py check           report what's installed (changes nothing)
+  python machine_setup.py fix             ask y/n for each missing core item
+  python machine_setup.py fix --tools     also pick coding tools from a list
+  python machine_setup.py fix --optional  also offer the paid tools
+  python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
+  python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
+
+--dry-run (before or after the subcommand) prints what would happen and
+changes nothing. On a Mac use python3.
+"""
+
+from __future__ import annotations
+
+import sys
+
+if sys.version_info < (3, 12):
+    sys.exit(f"machine_setup.py needs Python 3.12 or newer; this is {sys.version.split()[0]}. "
+             "Install Python first (see the guide for your OS).")
+
+import argparse
+import glob
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO))
+
+from tools import claude_permissions, install_rules  # noqa: E402
+
+CATALOG = REPO / "catalog.toml"
+TIERS = ("check", "core", "coding-tool", "optional-paid")
+WINGET_FLAGS = "--exact --accept-package-agreements --accept-source-agreements"
+
+
+# ---------------------------------------------------------------- catalog
+
+def current_os() -> str:
+    s = platform.system()
+    if s == "Darwin":
+        return "mac"
+    if s == "Windows":
+        return "windows"
+    return "other"
+
+
+def load_catalog(path: Path = CATALOG) -> list[dict]:
+    with open(path, "rb") as f:
+        return tomllib.load(f)["item"]
+
+
+def validate_catalog(items: list[dict]) -> list[str]:
+    """Return a list of problems (empty when the catalog is fine)."""
+    problems = []
+    ids = set()
+    for it in items:
+        iid = it.get("id", "?")
+        if iid in ids:
+            problems.append(f"{iid}: duplicate id")
+        ids.add(iid)
+        for key in ("id", "name", "tier"):
+            if key not in it:
+                problems.append(f"{iid}: missing {key}")
+        if it.get("tier") not in TIERS:
+            problems.append(f"{iid}: unknown tier {it.get('tier')!r}")
+        for os_name in ("mac", "windows"):
+            spec = it.get(os_name)
+            if spec is None:
+                problems.append(f"{iid}: no [{os_name}] table (use status = \"n/a\" if there's no equivalent)")
+                continue
+            if spec.get("status") == "n/a":
+                continue
+            if not any(k.startswith("detect_") for k in spec):
+                problems.append(f"{iid} [{os_name}]: no detect_* rule")
+            if it.get("tier") != "check" and not install_commands(spec, os_name) and "manual" not in spec:
+                problems.append(f"{iid} [{os_name}]: no install (brew, cask, winget, run) or manual step")
+            if os_name == "mac" and "winget" in spec:
+                problems.append(f"{iid} [mac]: winget id on the Mac side")
+            if os_name == "windows" and ("brew" in spec or "cask" in spec):
+                problems.append(f"{iid} [windows]: Homebrew name on the Windows side")
+    return problems
+
+
+def install_commands(spec: dict, os_name: str) -> list[str]:
+    cmds = []
+    if "brew" in spec:
+        cmds.append(f"brew install {spec['brew']}")
+    if "cask" in spec:
+        cmds.append(f"brew install --cask {spec['cask']}")
+    if "winget" in spec:
+        cmds.append(f"winget install --id {spec['winget']} {WINGET_FLAGS}")
+    cmds.extend(spec.get("run", []))
+    return cmds
+
+
+# ---------------------------------------------------------------- detection
+
+def expand(p: str) -> str:
+    p = os.path.expanduser(p)
+    p = re.sub(r"%([^%]+)%", lambda m: os.environ.get(m.group(1), m.group(0)), p)
+    return os.path.expandvars(p)
+
+
+def run_quiet(cmd: str, timeout: int = 120) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                              timeout=timeout, encoding="utf-8", errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def parse_version(text: str) -> tuple[int, ...] | None:
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+    if not m:
+        return None
+    return tuple(int(x) for x in m.groups() if x is not None)
+
+
+def version_ok(found: tuple[int, ...] | None, minimum: str) -> bool:
+    if found is None:
+        return False
+    want = tuple(int(x) for x in minimum.split("."))
+    return found[:len(want)] >= want
+
+
+class Probe:
+    """Caches the slow lookups (plugins, gh extensions, Store packages)."""
+
+    def __init__(self, os_name: str):
+        self.os = os_name
+        self._plugins = None
+        self._gh_ext = None
+        self._appx = {}
+        self._uninstall = None
+
+    def plugins(self) -> list[dict]:
+        if self._plugins is None:
+            self._plugins = []
+            if shutil.which("claude"):
+                r = run_quiet("claude plugin list --json")
+                try:
+                    data = json.loads(r.stdout) if r and r.stdout.strip() else []
+                    if isinstance(data, dict):
+                        data = data.get("installed", [])
+                    self._plugins = [p for p in data if isinstance(p, dict)]
+                except ValueError:
+                    pass
+        return self._plugins
+
+    def plugin_enabled(self, names: list[str]) -> bool:
+        for p in self.plugins():
+            name = str(p.get("id", "")).split("@")[0]
+            if name in names and p.get("enabled", True) is not False:
+                return True
+        return False
+
+    def gh_extensions(self) -> str:
+        if self._gh_ext is None:
+            r = run_quiet("gh extension list") if shutil.which("gh") else None
+            self._gh_ext = (r.stdout if r else "") or ""
+        return self._gh_ext
+
+    def appx(self, name: str) -> bool:
+        if self.os != "windows":
+            return False
+        if name not in self._appx:
+            # Store apps also leave a folder named after their family here.
+            alias_dir = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps"
+            hit = any(alias_dir.glob(f"{name}_*")) if alias_dir.is_dir() else False
+            if not hit:
+                r = run_quiet(f'powershell -NoProfile -Command "if (Get-AppxPackage -Name {name}) {{ \'yes\' }}"')
+                hit = bool(r and "yes" in r.stdout)
+            self._appx[name] = hit
+        return self._appx[name]
+
+    def uninstall_names(self) -> set[str]:
+        if self._uninstall is None:
+            self._uninstall = set()
+            if self.os == "windows":
+                import winreg
+                roots = [
+                    (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                    (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+                    (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                ]
+                for hive, key in roots:
+                    try:
+                        with winreg.OpenKey(hive, key) as k:
+                            for i in range(winreg.QueryInfoKey(k)[0]):
+                                try:
+                                    with winreg.OpenKey(k, winreg.EnumKey(k, i)) as sub:
+                                        self._uninstall.add(winreg.QueryValueEx(sub, "DisplayName")[0])
+                                except OSError:
+                                    continue
+                    except OSError:
+                        continue
+        return self._uninstall
+
+    def skill(self, name: str) -> bool:
+        home = Path.home()
+        return any((d / name).is_dir() for d in (home / ".claude" / "skills", home / ".agents" / "skills"))
+
+
+@dataclass
+class Result:
+    status: str          # ok | missing | old | n/a | manual
+    detail: str = ""
+
+
+def detect(spec: dict, probe: Probe) -> Result:
+    if spec.get("status") == "n/a":
+        return Result("n/a")
+    found = False
+    for c in spec.get("detect_cmd", []):
+        if shutil.which(c):
+            found = True
+    for p in spec.get("detect_path", []):
+        if glob.glob(expand(p)):
+            found = True
+    if not found and any(probe.appx(n) for n in spec.get("detect_appx", [])):
+        found = True
+    if not found and spec.get("detect_uninstall"):
+        found = bool(set(spec["detect_uninstall"]) & probe.uninstall_names())
+    if not found and spec.get("detect_plugin"):
+        found = probe.plugin_enabled(spec["detect_plugin"])
+    if not found and spec.get("detect_skill"):
+        found = any(probe.skill(s) for s in spec["detect_skill"])
+    if not found and spec.get("detect_gh_ext"):
+        found = any(e in probe.gh_extensions() for e in spec["detect_gh_ext"])
+    if not found:
+        return Result("missing")
+    if "version_cmd" in spec:
+        r = run_quiet(spec["version_cmd"])
+        v = parse_version((r.stdout + r.stderr) if r else "")
+        shown = ".".join(map(str, v)) if v else "unknown"
+        if not version_ok(v, spec["min_version"]):
+            return Result("old", f"found {shown}, need {spec['min_version']}+")
+        return Result("ok", shown)
+    if "auth_cmd" in spec:
+        r = run_quiet(spec["auth_cmd"])
+        if not r or r.returncode != 0:
+            return Result("missing", "installed but not signed in")
+        return Result("ok", "signed in")
+    return Result("ok")
+
+
+# ---------------------------------------------------------------- output
+
+LABELS = {"ok": "[ok]     ", "missing": "[missing]", "old": "[old]    ", "n/a": "[n/a]    ", "manual": "[manual] "}
+
+
+def line(it: dict, spec: dict, res: Result) -> str:
+    extra = res.detail or ""
+    note = (spec.get("note") or it.get("note") or "") if res.status != "ok" else ""
+    if spec.get("verified") is False:
+        extra = (extra + "; " if extra else "") + "unverified"
+    parts = [f"{LABELS[res.status]} {it['name']}"]
+    if extra:
+        parts.append(f"({extra})")
+    out = " ".join(parts)
+    if note:
+        out += f"\n            {note}"
+    return out
+
+
+def items_for(items: list[dict], tiers: tuple[str, ...]) -> list[dict]:
+    return [it for it in items if it["tier"] in tiers]
+
+
+def report(items: list[dict], os_name: str, probe: Probe, out=print) -> dict[str, Result]:
+    results = {}
+    headings = {"check": "Checks", "core": "Core", "coding-tool": "Coding tools (pick with fix --tools)",
+                "optional-paid": "Optional, paid (fix --optional)"}
+    for tier in TIERS:
+        group = items_for(items, (tier,))
+        if not group:
+            continue
+        out("")
+        out(headings[tier])
+        for it in group:
+            spec = it[os_name]
+            res = detect(spec, probe)
+            if tier == "check" and res.status == "ok" and spec.get("manual"):
+                res = Result("manual", spec["manual"])
+            results[it["id"]] = res
+            out("  " + line(it, spec, res))
+            for s in spec.get("sub_skills", []):
+                mark = "[ok]     " if probe.skill(s) else "[missing]"
+                out(f"      {mark} skill: {s}")
+    return results
+
+
+# ---------------------------------------------------------------- fix
+
+def ask_yes_no(question: str, inp=input, out=print) -> bool:
+    while True:
+        try:
+            answer = inp(f"{question} [y/n] ").strip().lower()
+        except EOFError:
+            out("")
+            return False
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        out("  Please answer y or n.")
+
+
+def pick_tools(tools: list[dict], statuses: dict[str, Result], inp=input, out=print) -> list[dict]:
+    out("")
+    out("Coding tools. Pick the ones you want, by number (e.g. 1,3,5), 'all' or 'none':")
+    for n, it in enumerate(tools, 1):
+        st = statuses.get(it["id"], Result("missing")).status
+        out(f"  {n:>2}. {it['name']}  [{'installed' if st == 'ok' else st}]")
+    while True:
+        try:
+            raw = inp("Your picks: ").strip().lower()
+        except EOFError:
+            return []
+        if raw in ("", "none", "n"):
+            return []
+        if raw == "all":
+            return list(tools)
+        try:
+            nums = sorted({int(x) for x in re.split(r"[,\s]+", raw) if x})
+        except ValueError:
+            out("  Numbers separated by commas, 'all' or 'none'.")
+            continue
+        if all(1 <= n <= len(tools) for n in nums):
+            return [tools[n - 1] for n in nums]
+        out(f"  Pick numbers from 1 to {len(tools)}.")
+
+
+def run_command(cmd: str, os_name: str) -> int:
+    if os_name == "windows":
+        argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", cmd]
+    else:
+        argv = ["/bin/sh", "-c", cmd]
+    return subprocess.run(argv).returncode
+
+
+def install_item(it: dict, os_name: str, dry_run: bool, out=print) -> None:
+    spec = it[os_name]
+    cmds = install_commands(spec, os_name) + spec.get("after", [])
+    for cmd in cmds:
+        if dry_run:
+            out(f"  Would run: {cmd}")
+            continue
+        out(f"  Running: {cmd}")
+        code = run_command(cmd, os_name)
+        if code != 0:
+            out(f"  That failed (exit {code}). Skipping the rest of {it['name']}.")
+            return
+    if spec.get("manual"):
+        out(f"  By hand: {spec['manual']}")
+
+
+def fix(items: list[dict], os_name: str, args, inp=input, out=print) -> None:
+    probe = Probe(os_name)
+    shown = items if args.optional else [i for i in items if i["tier"] != "optional-paid"]
+    statuses = report(shown, os_name, probe, out)
+    if args.dry_run:
+        out("")
+        out("Dry run: nothing will be installed.")
+
+    queue: list[dict] = []
+    tiers = ["core"] + (["optional-paid"] if args.optional else [])
+    for tier in tiers:
+        for it in items_for(items, (tier,)):
+            if statuses[it["id"]].status in ("missing", "old"):
+                queue.append(it)
+
+    picked: list[dict] = []
+    if args.tools:
+        picked = pick_tools(items_for(items, ("coding-tool",)), statuses, inp, out)
+
+    for it in items_for(items, ("check",)):
+        res = statuses[it["id"]]
+        if res.status in ("missing", "old"):
+            out(f"\n[{res.status}] {it['name']}: {res.detail or ''} {it.get('note', '')}".rstrip())
+
+    for it in queue:
+        out("")
+        if ask_yes_no(f"Install {it['name']}?", inp, out):
+            install_item(it, os_name, args.dry_run, out)
+        else:
+            out(f"  Skipped {it['name']}.")
+
+    for it in picked:
+        out("")
+        if statuses[it["id"]].status == "ok":
+            missing_subs = [s for s in it[os_name].get("sub_skills", []) if not probe.skill(s)]
+            if not missing_subs:
+                out(f"{it['name']} is already installed.")
+                continue
+            out(f"{it['name']} is installed; adding its skills.")
+            spec = dict(it[os_name])
+            for key in ("brew", "cask", "winget", "run"):
+                spec.pop(key, None)
+            install_item({**it, os_name: spec}, os_name, args.dry_run, out)
+            continue
+        out(f"Installing {it['name']} (you picked it).")
+        install_item(it, os_name, args.dry_run, out)
+
+    out("")
+    out("Dry run finished. Nothing was installed." if args.dry_run
+        else "Done. Open a new terminal before using anything that was just installed.")
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv: list[str] | None = None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                        help="print what would happen; change nothing")
+    parser = argparse.ArgumentParser(prog="machine_setup.py", description=__doc__.split("\n")[0],
+                                     parents=[common])
+    sub = parser.add_subparsers(dest="command")
+    c = sub.add_parser("check", parents=[common], help="report only (default)")
+    c.add_argument("--optional", action="store_true", help="also report the paid tools")
+    f = sub.add_parser("fix", parents=[common], help="install missing items, y/n each")
+    f.add_argument("--tools", action="store_true", help="pick coding tools from a list")
+    f.add_argument("--optional", action="store_true", help="also offer the paid tools")
+    sub.add_parser("rules", parents=[common], help="install shared/rules.md for Claude Code and Codex")
+    sub.add_parser("permissions", parents=[common], help="add Claude Code permission rules (run it yourself)")
+    sub.add_parser("validate", parents=[common], help="check catalog.toml for mistakes")
+    args = parser.parse_args(argv)
+    args.dry_run = getattr(args, "dry_run", False)
+    command = args.command or "check"
+
+    if command == "rules":
+        install_rules.install(dry_run=args.dry_run)
+        return 0
+    if command == "permissions":
+        if os.environ.get("CLAUDECODE") and not args.dry_run:
+            print("Refusing to write permissions from inside Claude Code: Claude doesn't change its own")
+            print("permissions. Run this yourself in your own terminal (--dry-run is fine from Claude).")
+            return 2
+        try:
+            claude_permissions.apply(dry_run=args.dry_run)
+        except ValueError as e:
+            print(e)
+            return 1
+        return 0
+
+    items = load_catalog()
+    if command == "validate":
+        problems = validate_catalog(items)
+        for p in problems:
+            print(p)
+        print(f"{len(items)} items, {len(problems)} problems.")
+        return 1 if problems else 0
+
+    os_name = current_os()
+    if os_name == "other":
+        print("This is neither Windows nor macOS. If you are Claude, you may be in the cloud sandbox:")
+        print("stop and install nothing here. See README.md.")
+        return 1
+    print(f"machine_setup.py on {'macOS' if os_name == 'mac' else 'Windows'}")
+    if command == "check":
+        shown = items if getattr(args, "optional", False) else [i for i in items if i["tier"] != "optional-paid"]
+        report(shown, os_name, Probe(os_name))
+        print("")
+        print("Nothing was changed. Run `fix` to install what's missing.")
+        return 0
+    if not hasattr(args, "tools"):
+        args.tools = args.optional = False
+    fix(items, os_name, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

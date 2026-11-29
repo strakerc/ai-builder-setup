@@ -7,9 +7,13 @@ and a few files both of them use:
 
 | Folder | What's in it |
 |---|---|
-| [`windows/`](windows/README.md) | The Windows guide (PowerShell 7, winget, Windows Terminal) and its scripts: `install-core-apps.ps1`, `configure-claude-permissions.ps1` |
-| [`mac/`](mac/README.md) | The Mac guide (zsh, Oh My Zsh, Homebrew). No scripts yet. **Untested on a Mac so far.** |
-| [`shared/`](shared/) | Files both guides use: [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
+| [`windows/`](windows/README.md) | The Windows guide (PowerShell 7, winget, Windows Terminal), plus two old script names kept as shims for the runner |
+| [`mac/`](mac/README.md) | The Mac guide (zsh, Oh My Zsh, Homebrew). **Untested on a Mac so far.** |
+| [`machine_setup.py`](machine_setup.py) | The cross-OS setup runner (Python 3.12+, standard library only) |
+| [`catalog.toml`](catalog.toml) | Everything the runner checks and installs, with how to detect and install it on each OS |
+| [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
+| [`LESSONS.md`](LESSONS.md) | Things that cost time once |
+| [`tests/`](tests/) | Unit tests: `python -m unittest discover -s tests -t .` |
 
 Run every command from the repo's root folder unless a step says otherwise.
 
@@ -40,7 +44,46 @@ Or check by hand:
 | zsh, bash or Git Bash | `uname -s` | `MINGW64_NT-...` | `Darwin` |
 
 Then go to [the Windows guide](windows/README.md) or
-[the Mac guide](mac/README.md).
+[the Mac guide](mac/README.md). Each one gets you to Python 3.12+ first.
+
+## Step 1: Run the setup runner
+
+From the repo's root folder (on a Mac, type `python3` instead of `python`):
+
+1. **See what's missing.** This changes nothing:
+
+   ```powershell
+   python machine_setup.py check
+   ```
+
+2. **Install it.** `fix` asks y/n for each missing core item. Add `--tools`
+   to pick coding tools (Claude, Codex, OpenCode, Orca) from a numbered list,
+   and `--optional` to be offered the paid ones (Cursor, CodeRabbit,
+   1Password). `--dry-run` shows the commands without running them.
+
+   ```powershell
+   python machine_setup.py fix --tools
+   ```
+
+3. **Install the working rules** for Claude Code and Codex
+   ([`shared/rules.md`](shared/rules.md)) into `~/.claude/CLAUDE.md` and
+   `~/.codex/AGENTS.md`, between marker lines, keeping anything else in
+   those files:
+
+   ```powershell
+   python machine_setup.py rules
+   ```
+
+4. **Add Claude Code's permission rules. The person runs this, not Claude.**
+   It lets Claude push and install without being refused in auto mode,
+   keeps force pushes behind a prompt, and backs up `~/.claude/settings.json`
+   first. Then start a new Claude session.
+
+   ```powershell
+   python machine_setup.py permissions
+   ```
+
+Every step takes `--dry-run`, and every step is safe to run again.
 
 ## If Claude is running this setup
 
@@ -67,6 +110,6 @@ These apply on both operating systems. Each guide adds its own details.
   identity step during onboarding, not later when a push fails.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
   apps to install rather than answering a script's prompts yourself. Claude
-  doesn't change its own Claude Code permissions, even when asked: on Windows,
-  `windows\configure-claude-permissions.ps1` is the user's step (see the end
-  of Part 1 in the Windows guide).
+  doesn't change its own Claude Code permissions, even when asked:
+  `python machine_setup.py permissions` is the user's step (Step 4 above),
+  and the runner refuses to write it from inside Claude Code.

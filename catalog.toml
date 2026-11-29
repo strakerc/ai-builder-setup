@@ -1,0 +1,516 @@
+# catalog.toml: everything machine_setup.py checks and installs.
+#
+# Each [[item]] has:
+#   id, name      short id and display name
+#   tier          check | core | coding-tool | optional-paid
+#                   check: reported only, never installed by itself
+#                   core: offered by `fix`
+#                   coding-tool: offered by `fix --tools` (pick-list)
+#                   optional-paid: offered by `fix --optional`
+#   note          optional, shown next to the result
+# and one table per OS, [item.mac] and [item.windows], with:
+#   status        "n/a" when the OS has no equivalent (then nothing else needed)
+#   brew / cask   Homebrew formula / cask name (Mac)
+#   winget        winget id (Windows)
+#   run           shell commands to run instead (sh on Mac, PowerShell on Windows)
+#   after         extra commands run after a successful install
+#   manual        a step the person does by hand (printed, never run)
+#   detect_*      how to tell it's installed (any one match counts):
+#                   detect_cmd       executable on PATH
+#                   detect_path      file or folder (~, $VAR / %VAR% and * allowed)
+#                   detect_appx      Windows Store package name
+#                   detect_uninstall exact Windows uninstall-entry DisplayName
+#                   detect_plugin    Claude Code plugin name (before the @)
+#                   detect_skill     skill folder under ~/.claude/skills or ~/.agents/skills
+#                   detect_gh_ext    text in `gh extension list`
+#   version_cmd, min_version   for items that need at least some version
+#   sub_skills    skills reported under this item (from detect_skill rules)
+#   verified      false when a name or command hasn't been confirmed yet
+#
+# Names were checked on 2026-11-29: winget ids with `winget show --id <id>`,
+# Homebrew names on formulae.brew.sh.
+
+# ---------------------------------------------------------------- checks
+
+[[item]]
+id = "check-git-version"
+name = "Git 2.38 or newer"
+tier = "check"
+note = "Install or upgrade with the Git item below."
+[item.mac]
+detect_cmd = ["git"]
+version_cmd = "git --version"
+min_version = "2.38"
+[item.windows]
+detect_cmd = ["git"]
+version_cmd = "git --version"
+min_version = "2.38"
+
+[[item]]
+id = "check-gh-auth"
+name = "GitHub CLI signed in"
+tier = "check"
+note = "Sign in with: gh auth login"
+[item.mac]
+detect_cmd = ["gh"]
+auth_cmd = "gh auth status"
+[item.windows]
+detect_cmd = ["gh"]
+auth_cmd = "gh auth status"
+
+[[item]]
+id = "check-python-version"
+name = "Python 3.12 or newer"
+tier = "check"
+note = "machine_setup.py itself needs 3.12+, so if you can read this it's fine."
+[item.mac]
+detect_cmd = ["python3"]
+version_cmd = "python3 --version"
+min_version = "3.12"
+[item.windows]
+detect_cmd = ["python"]
+version_cmd = "python --version"
+min_version = "3.12"
+
+[[item]]
+id = "check-claude-reviews"
+name = "Claude Code /code-review and /security-review"
+tier = "check"
+note = "Built-in slash commands; they can't be listed from outside Claude Code."
+[item.mac]
+detect_cmd = ["claude"]
+manual = "In Claude Code, type /code-review and /security-review: both should appear in the command list."
+[item.windows]
+detect_cmd = ["claude"]
+manual = "In Claude Code, type /code-review and /security-review: both should appear in the command list."
+
+# ---------------------------------------------------------------- core
+
+[[item]]
+id = "git"
+name = "Git"
+tier = "core"
+[item.mac]
+brew = "git"
+detect_cmd = ["git"]
+[item.windows]
+winget = "Git.Git"
+detect_cmd = ["git"]
+
+[[item]]
+id = "gh"
+name = "GitHub CLI"
+tier = "core"
+[item.mac]
+brew = "gh"
+detect_cmd = ["gh"]
+manual = "Then sign in: gh auth login"
+[item.windows]
+winget = "GitHub.cli"
+detect_cmd = ["gh"]
+manual = "Then sign in: gh auth login"
+
+[[item]]
+id = "gh-stack"
+name = "gh-stack (GitHub stacked PRs extension)"
+tier = "core"
+note = "github/gh-stack; needs gh and Git 2.36+."
+[item.mac]
+run = ["gh extension install github/gh-stack"]
+detect_gh_ext = ["gh-stack"]
+[item.windows]
+run = ["gh extension install github/gh-stack"]
+detect_gh_ext = ["gh-stack"]
+
+[[item]]
+id = "jq"
+name = "jq"
+tier = "core"
+[item.mac]
+brew = "jq"
+detect_cmd = ["jq"]
+[item.windows]
+winget = "jqlang.jq"
+detect_cmd = ["jq"]
+
+[[item]]
+id = "mise"
+name = "mise (tool versions)"
+tier = "core"
+[item.mac]
+brew = "mise"
+detect_cmd = ["mise"]
+[item.windows]
+winget = "jdx.mise"
+detect_cmd = ["mise"]
+
+[[item]]
+id = "direnv"
+name = "direnv"
+tier = "core"
+[item.mac]
+brew = "direnv"
+detect_cmd = ["direnv"]
+[item.windows]
+winget = "direnv.direnv"
+detect_cmd = ["direnv"]
+
+[[item]]
+id = "go"
+name = "Go"
+tier = "core"
+[item.mac]
+brew = "go"
+detect_cmd = ["go"]
+[item.windows]
+winget = "GoLang.Go"
+detect_cmd = ["go"]
+
+[[item]]
+id = "ffmpeg"
+name = "FFmpeg"
+tier = "core"
+[item.mac]
+brew = "ffmpeg"
+detect_cmd = ["ffmpeg"]
+[item.windows]
+winget = "Gyan.FFmpeg"
+detect_cmd = ["ffmpeg"]
+
+[[item]]
+id = "node"
+name = "Node.js (LTS)"
+tier = "core"
+note = "Install before mermaid-cli, find-skills and the Codex CLI, which use npm."
+[item.mac]
+brew = "node"
+detect_cmd = ["node"]
+[item.windows]
+winget = "OpenJS.NodeJS.LTS"
+detect_cmd = ["node"]
+
+[[item]]
+id = "mermaid-cli"
+name = "Mermaid CLI (mmdc)"
+tier = "core"
+[item.mac]
+brew = "mermaid-cli"
+detect_cmd = ["mmdc"]
+[item.windows]
+run = ["npm.cmd install -g @mermaid-js/mermaid-cli"]
+detect_cmd = ["mmdc"]
+
+[[item]]
+id = "dbmate"
+name = "dbmate"
+tier = "core"
+[item.mac]
+brew = "dbmate"
+detect_cmd = ["dbmate"]
+[item.windows]
+winget = "amacneil.dbmate"
+detect_cmd = ["dbmate"]
+
+[[item]]
+id = "postgres-client"
+name = "PostgreSQL client (psql)"
+tier = "core"
+[item.mac]
+brew = "libpq"
+note = "libpq is keg-only: add /opt/homebrew/opt/libpq/bin to PATH for psql."
+detect_cmd = ["psql"]
+detect_path = ["/opt/homebrew/opt/libpq/bin/psql", "/usr/local/opt/libpq/bin/psql"]
+[item.windows]
+winget = "PostgreSQL.PostgreSQL.17"
+note = "winget has no client-only package; this installs PostgreSQL 17 (untick the server in the installer if you only want psql)."
+detect_cmd = ["psql"]
+detect_path = ["%ProgramFiles%\\PostgreSQL\\*\\bin\\psql.exe"]
+
+[[item]]
+id = "tmux"
+name = "tmux"
+tier = "core"
+[item.mac]
+brew = "tmux"
+detect_cmd = ["tmux"]
+[item.windows]
+status = "n/a"
+note = "mac-only: Windows Terminal tabs and panes cover this."
+
+[[item]]
+id = "bun"
+name = "Bun"
+tier = "core"
+[item.mac]
+brew = "bun"
+detect_cmd = ["bun"]
+[item.windows]
+winget = "Oven-sh.Bun"
+detect_cmd = ["bun"]
+
+[[item]]
+id = "python"
+name = "Python"
+tier = "core"
+[item.mac]
+brew = "python@3.13"
+detect_cmd = ["python3"]
+version_cmd = "python3 --version"
+min_version = "3.12"
+[item.windows]
+winget = "Python.Python.3.13"
+detect_cmd = ["python"]
+version_cmd = "python --version"
+min_version = "3.12"
+
+[[item]]
+id = "firefox"
+name = "Firefox"
+tier = "core"
+[item.mac]
+cask = "firefox"
+detect_path = ["/Applications/Firefox.app"]
+[item.windows]
+winget = "Mozilla.Firefox"
+detect_path = ["%ProgramFiles%\\Mozilla Firefox\\firefox.exe", "%ProgramFiles(x86)%\\Mozilla Firefox\\firefox.exe", "%LOCALAPPDATA%\\Mozilla Firefox\\firefox.exe"]
+
+[[item]]
+id = "docker"
+name = "Docker Desktop"
+tier = "core"
+[item.mac]
+cask = "docker-desktop"
+detect_path = ["/Applications/Docker.app"]
+[item.windows]
+winget = "Docker.DockerDesktop"
+detect_path = ["%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe"]
+
+[[item]]
+id = "vscode"
+name = "VS Code"
+tier = "core"
+[item.mac]
+cask = "visual-studio-code"
+detect_cmd = ["code"]
+detect_path = ["/Applications/Visual Studio Code.app"]
+[item.windows]
+winget = "Microsoft.VisualStudioCode"
+detect_cmd = ["code"]
+detect_path = ["%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe", "%ProgramFiles%\\Microsoft VS Code\\Code.exe"]
+
+[[item]]
+id = "zed"
+name = "Zed"
+tier = "core"
+[item.mac]
+cask = "zed"
+detect_cmd = ["zed"]
+detect_path = ["/Applications/Zed.app"]
+[item.windows]
+winget = "ZedIndustries.Zed"
+detect_cmd = ["zed"]
+detect_path = ["%LOCALAPPDATA%\\Programs\\Zed\\Zed.exe"]
+detect_uninstall = ["Zed"]
+
+[[item]]
+id = "terminal"
+name = "Terminal app (Ghostty on Mac, Windows Terminal on Windows)"
+tier = "core"
+[item.mac]
+cask = "ghostty"
+detect_path = ["/Applications/Ghostty.app"]
+[item.windows]
+winget = "Microsoft.WindowsTerminal"
+detect_cmd = ["wt"]
+detect_appx = ["Microsoft.WindowsTerminal"]
+
+[[item]]
+id = "find-skills"
+name = "find-skills (shared agent skill)"
+tier = "core"
+note = "From vercel-labs/skills; installs for every agent it detects."
+[item.mac]
+run = ["npx skills add https://github.com/vercel-labs/skills --skill find-skills -g -y"]
+detect_skill = ["find-skills"]
+[item.windows]
+run = ["npx.cmd skills add https://github.com/vercel-labs/skills --skill find-skills -g -y"]
+detect_skill = ["find-skills"]
+
+[[item]]
+id = "mattpocock-skills"
+name = "Matt Pocock's skills (Claude Code plugin)"
+tier = "core"
+note = "github.com/mattpocock/skills. A copy synced from claude.ai shows as mattpocock-skills@synced and counts."
+[item.mac]
+run = ["claude plugin install skills-for-real-engineers@anthropic-plugin-directory"]
+detect_plugin = ["mattpocock-skills", "skills-for-real-engineers"]
+[item.windows]
+run = ["claude plugin install skills-for-real-engineers@anthropic-plugin-directory"]
+detect_plugin = ["mattpocock-skills", "skills-for-real-engineers"]
+
+[[item]]
+id = "impeccable"
+name = "Impeccable (Claude Code plugin)"
+tier = "core"
+note = "github.com/pbakaus/impeccable, latest version."
+[item.mac]
+run = ["claude plugin marketplace add pbakaus/impeccable", "claude plugin install impeccable@impeccable"]
+detect_plugin = ["impeccable"]
+[item.windows]
+run = ["claude plugin marketplace add pbakaus/impeccable", "claude plugin install impeccable@impeccable"]
+detect_plugin = ["impeccable"]
+
+# ---------------------------------------------------------------- coding tools (pick-list)
+
+[[item]]
+id = "claude-desktop"
+name = "Claude desktop app"
+tier = "coding-tool"
+[item.mac]
+cask = "claude"
+detect_path = ["/Applications/Claude.app"]
+[item.windows]
+winget = "Anthropic.Claude"
+detect_appx = ["AnthropicPBC.Claude"]
+detect_path = ["%LOCALAPPDATA%\\AnthropicClaude\\claude.exe"]
+detect_uninstall = ["Claude"]
+
+[[item]]
+id = "claude-code"
+name = "Claude Code CLI"
+tier = "coding-tool"
+[item.mac]
+cask = "claude-code"
+detect_cmd = ["claude"]
+detect_path = ["~/.local/bin/claude"]
+[item.windows]
+winget = "Anthropic.ClaudeCode"
+detect_cmd = ["claude"]
+detect_path = ["~/.local/bin/claude.exe"]
+
+[[item]]
+id = "codex-desktop"
+name = "Codex desktop app"
+tier = "coding-tool"
+note = "Ships as the ChatGPT app (winget OpenAI.ChatGPT, Store package OpenAI.Codex)."
+[item.mac]
+cask = "chatgpt"
+verified = false
+note = "The chatgpt cask downloads from OpenAI's codex-app-prod releases, so it should be the Codex app; not yet confirmed on a Mac."
+detect_path = ["/Applications/ChatGPT.app", "/Applications/Codex.app"]
+[item.windows]
+winget = "OpenAI.ChatGPT"
+detect_appx = ["OpenAI.Codex", "OpenAI.CodexBeta"]
+
+[[item]]
+id = "codex-cli"
+name = "Codex CLI"
+tier = "coding-tool"
+[item.mac]
+cask = "codex"
+detect_cmd = ["codex"]
+[item.windows]
+run = ["npm.cmd install -g @openai/codex"]
+detect_cmd = ["codex"]
+detect_path = ["%APPDATA%\\npm\\codex.cmd"]
+
+[[item]]
+id = "opencode-cli"
+name = "OpenCode CLI"
+tier = "coding-tool"
+[item.mac]
+brew = "opencode"
+detect_cmd = ["opencode"]
+[item.windows]
+winget = "Anomaly.OpenCode"
+detect_cmd = ["opencode"]
+
+[[item]]
+id = "opencode-desktop"
+name = "OpenCode desktop app"
+tier = "coding-tool"
+[item.mac]
+cask = "opencode-desktop"
+detect_path = ["/Applications/OpenCode.app"]
+[item.windows]
+winget = "Anomaly.OpenCode.Desktop"
+detect_uninstall = ["OpenCode"]
+detect_path = ["%LOCALAPPDATA%\\Programs\\OpenCode\\OpenCode.exe"]
+verified = false
+note = "Detection path and uninstall name are best guesses until it's installed once on Windows."
+
+[[item]]
+id = "orca"
+name = "Orca (orca.dev) + its computer-use and orchestration skills"
+tier = "coding-tool"
+note = "Orca sets up its own Claude Code / Codex / OpenCode hooks and status from Settings > Agents."
+[item.mac]
+cask = "stablyai/orca/orca"
+detect_path = ["/Applications/Orca.app"]
+sub_skills = ["computer-use", "orchestration"]
+after = [
+  "npx skills add https://github.com/stablyai/orca --skill computer-use --global -y",
+  "npx skills add https://github.com/stablyai/orca --skill orchestration --global -y",
+]
+manual = "computer-use (beta) needs Accessibility and Screen Recording for Orca in System Settings > Privacy & Security. Turn orchestration on in Orca Settings > Experimental."
+[item.windows]
+winget = "StablyAI.Orca"
+note = "Fallback download: https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe"
+detect_path = ["%LOCALAPPDATA%\\Programs\\Orca\\Orca.exe", "%LOCALAPPDATA%\\Programs\\orca\\Orca.exe"]
+detect_uninstall = ["Orca"]
+sub_skills = ["computer-use", "orchestration"]
+after = [
+  "npx.cmd skills add https://github.com/stablyai/orca --skill computer-use --global -y",
+  "npx.cmd skills add https://github.com/stablyai/orca --skill orchestration --global -y",
+]
+manual = "computer-use (beta) needs Orca to be allowed to control the PC when Windows asks. Turn orchestration on in Orca Settings > Experimental."
+
+# ---------------------------------------------------------------- optional, paid
+
+[[item]]
+id = "cursor"
+name = "Cursor"
+tier = "optional-paid"
+[item.mac]
+cask = "cursor"
+detect_path = ["/Applications/Cursor.app"]
+[item.windows]
+winget = "Anysphere.Cursor"
+detect_cmd = ["cursor"]
+detect_path = ["%LOCALAPPDATA%\\Programs\\cursor\\Cursor.exe"]
+
+[[item]]
+id = "coderabbit"
+name = "CodeRabbit CLI"
+tier = "optional-paid"
+[item.mac]
+cask = "coderabbit"
+detect_cmd = ["coderabbit"]
+manual = "Then sign in: coderabbit auth login"
+[item.windows]
+run = ["irm https://cli.coderabbit.ai/install.ps1 | iex"]
+detect_cmd = ["coderabbit"]
+manual = "Then sign in: coderabbit auth login"
+
+[[item]]
+id = "1password"
+name = "1Password app"
+tier = "optional-paid"
+[item.mac]
+cask = "1password"
+detect_path = ["/Applications/1Password.app"]
+[item.windows]
+winget = "AgileBits.1Password"
+detect_path = ["%LOCALAPPDATA%\\1Password\\app\\8\\1Password.exe"]
+detect_uninstall = ["1Password"]
+
+[[item]]
+id = "1password-cli"
+name = "1Password CLI (op)"
+tier = "optional-paid"
+[item.mac]
+cask = "1password-cli"
+detect_cmd = ["op"]
+[item.windows]
+winget = "AgileBits.1Password.CLI"
+detect_cmd = ["op"]
