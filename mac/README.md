@@ -1,0 +1,242 @@
+# Mac Terminal + Claude Code Setup
+
+This is the Mac guide. On Windows, use the [Windows guide](../windows/README.md)
+instead; the [repo README](../README.md) explains how to tell which one you
+need.
+
+> **Untested on a Mac yet.** This guide is written up from Straker's blog post
+> [So, you want to be an AI builder? Part 1: Get your computer setup](https://strakercarryer.com/posts/so-you-want-to-be-a-builder-part-1/),
+> not yet run end to end from this repo. If a step doesn't match what you see,
+> trust the Mac and fix the guide.
+
+**Straker's Mac setup.** Mac and Linux are still the most comfortable places
+to build. If you're coming from Windows, most of the early steps are about
+making a Mac stop feeling foreign.
+
+### Scope and assumptions
+
+- **A recent macOS on Apple silicon.** Homebrew paths below are the Apple
+  silicon ones (`/opt/homebrew`). On an Intel Mac they're under `/usr/local`.
+- **zsh is the shell.** It's the macOS default; Oh My Zsh sits on top of it.
+- Commands that use files from this repo assume you're in the repo's root
+  folder.
+- **If Claude is running this setup**, read
+  [If Claude is running this setup](../README.md#if-claude-is-running-this-setup)
+  in the repo README first. Steps 1 to 3 are clicks in System Settings and
+  third-party apps: Claude should walk the user through them rather than
+  attempt them.
+
+`cmd + space` opens Spotlight search, the Mac's version of pressing the
+Windows key. Most steps below start there.
+
+---
+
+## 1. Keyboard
+
+Open Spotlight, search **Keyboard**, and open the Keyboard settings.
+
+- **Key repeat rate: all the way to Fast**, and **Delay until repeat: short**.
+  The default makes holding Delete crawl, which hurts in Terminal and Vim.
+  Even the maximum feels slow.
+- **Modifier keys** (Keyboard Shortcuts, then Modifier Keys): if you use an
+  external keyboard laid out for Windows, remap so the keys under your thumbs
+  do what your fingers expect. Pick the keyboard from the menu at the top of
+  that panel first. Don't remap Control away: `ctrl + c` is how you stop a
+  command in Terminal and interrupt Claude.
+
+## 2. Windows-style hotkeys
+
+macOS has window snapping but no good keyboard shortcuts for it.
+**[BetterTouchTool](https://folivora.ai/)** fills the gap (it's paid; the
+lifetime licence really is lifetime). Set up these shortcuts:
+
+| Shortcut | Does | Windows equivalent |
+|---|---|---|
+| Option + Left / Right | Snap the window to the left / right half | Windows + Left / Right |
+| Option + L | Lock the screen | Windows + L |
+| Ctrl + E | Open the emoji picker | Windows + . |
+| Option + S | Screenshot of a selected area | Windows + Shift + S |
+
+Notes:
+
+- The emoji shortcut deliberately isn't the system one: Claude and Wispr
+  Flow use that combination, so give BetterTouchTool its own.
+- If screenshots don't save where you expect, set the location in the macOS
+  screenshot toolbar (`cmd + shift + 5`, then Options). It overrides the
+  BetterTouchTool setting.
+- **[Shottr](https://shottr.cc/)** (free) adds scrolling screenshots, for
+  when you need to give Claude a whole page of context.
+
+**Stop windows triggering Mission Control when you drag them to the top of
+the screen.** In System Settings, Desktop & Dock, turn off **Drag windows to
+top of screen to enter Mission Control**. If you still want Mission Control
+on a gesture, put it on a Hot Corner (same panel, Hot Corners).
+
+## 3. Menu bar icons hiding behind the notch
+
+On a MacBook with a notch, menu bar icons that don't fit don't move left:
+they disappear behind the notch. Fix it with a menu bar manager (for example
+[Ice](https://github.com/jordanbaird/Ice), free, or Bartender, paid) that
+tucks the extras into a drop-down. Any of them works; pick one.
+
+## 4. Terminal, Oh My Zsh and `~/.zshrc`
+
+Pin Terminal to the Dock: you'll live in it. Then install
+[Oh My Zsh](https://ohmyz.sh/) to make it readable:
+
+```zsh
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+```
+
+That gives you a `~/.zshrc` to edit. Open it (`vim ~/.zshrc`, or
+`open -e ~/.zshrc` for TextEdit) and add these at the end.
+
+**nvm**, if you use it to manage Node versions. These are the loader lines
+nvm's own installer tells you to add:
+
+```zsh
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+```
+
+**Straker's ridiculous shortcuts**: `u` goes up a folder, `uu` two, up to
+`uuuuu`. The same shortcuts exist for Windows; both versions are in
+[`shared/shortcuts.md`](../shared/shortcuts.md).
+
+```zsh
+# Straker's ridiculous shortcuts: go up 1-5 folders
+alias u="cd ../"
+alias uu="cd ../.."
+alias uuu="cd ../../.."
+alias uuuu="cd ../../../.."
+alias uuuuu="cd ../../../../.."
+```
+
+Reload without opening a new tab:
+
+```zsh
+source ~/.zshrc
+```
+
+## 5. Homebrew
+
+[Homebrew](https://brew.sh/) is the Mac package manager; most installs below
+are one `brew install` line. Install it:
+
+```zsh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+**Then run the commands it prints at the end.** They add Homebrew to your
+PATH in `~/.zprofile` (on Apple silicon, a line that evals
+`/opt/homebrew/bin/brew shellenv`). Skip them and `brew` isn't found in a
+new tab. Check with:
+
+```zsh
+brew --version
+```
+
+## 6. Claude Code (and an editor)
+
+```zsh
+brew install --cask claude-code
+claude --version
+```
+
+For an editor, VS Code and Cursor both work (Cursor is a paid fork of VS
+Code). Set a colour scheme you can read before anything else; Straker uses
+Solarized Dark. Claude Code also has its own desktop app, and OpenCode is
+another option.
+
+## 7. Git and your private email
+
+```zsh
+brew install git
+```
+
+Then set your identity. On GitHub with a personal account, keep your real
+address out of commits: in GitHub, Settings, Emails, turn on **Keep my email
+addresses private** and **Block command line pushes that expose my email**,
+then use the `...@users.noreply.github.com` address GitHub shows you there.
+
+```zsh
+git config --global user.name "Your Name"
+git config --global user.email "12345678+you@users.noreply.github.com"
+```
+
+To push over SSH you'll also need a key: see GitHub's
+[SSH instructions](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)
+(or your Git host's equivalent).
+
+## 8. Vim
+
+Don't hand-roll a vimrc: use [amix/vimrc](https://github.com/amix/vimrc).
+
+```zsh
+git clone --depth=1 https://github.com/amix/vimrc.git ~/.vim_runtime
+sh ~/.vim_runtime/install_awesome_vimrc.sh
+```
+
+Then your own config on top. It's the same file the Windows guide uses,
+[`shared/my_configs.vim`](../shared/my_configs.vim) (three NERDTree
+settings: open NERDTree on the left at startup with the cursor in your file,
+and quit when it's the last window left). From the repo's root folder:
+
+```zsh
+cp shared/my_configs.vim ~/.vim_runtime/my_configs.vim
+```
+
+## 9. Optional: move Claude Cowork sessions from an old Mac
+
+The desktop app keeps Cowork sessions locally and there's no official
+migration. To carry them over:
+
+1. Quit Claude Desktop on the new Mac.
+2. Copy `~/Library/Application Support/Claude/local-agent-mode-sessions`
+   from the old Mac (a cloud drive works).
+3. Merge its contents into the same folder on the new Mac. Don't overwrite
+   sessions that are already there.
+4. Relaunch Claude Desktop. The sessions should appear in Cowork.
+
+Projects don't come across: recreate them from the context files in their
+folders. Your connectors follow your account. (Using Cowork through claude.ai
+and the mobile app avoids all this, since sessions are saved in the cloud.)
+
+## 10. Optional: Mermaid CLI for diagrams
+
+If Claude draws Mermaid diagrams for you, the CLI lets it render and check
+its own output instead of you screenshotting each attempt:
+
+```zsh
+brew install mermaid-cli
+```
+
+If rendering fails because Chrome headless shell is missing, install it from
+the mermaid-cli package folder (the version number in the path will differ):
+
+```zsh
+cd /opt/homebrew/Cellar/mermaid-cli/<version>/libexec/lib/node_modules/@mermaid-js/mermaid-cli
+node node_modules/puppeteer/install.mjs
+```
+
+Then, in your project folder:
+
+```zsh
+mmdc -i diagram.mermaid -o diagram.png -w 1600 -b white
+```
+
+---
+
+## Sanity checklist
+
+Open a new Terminal tab and run:
+
+```zsh
+brew --version
+claude --version
+git --version
+git config --global user.email      # the noreply address, not a real one
+vim --version | head -1
+cd ~/Documents && u && pwd          # your home folder: the shortcuts loaded
+```

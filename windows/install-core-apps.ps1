@@ -9,8 +9,8 @@
 # Codex desktop app does not give you the `claude` or `codex` command, and
 # the reverse.
 #
-# Run from the repo folder in PowerShell 7 (works in 5.1 too):
-#   pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1
+# Run from the repo's root folder in PowerShell 7 (works in 5.1 too):
+#   pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1
 #
 # Add -DryRun to try the prompts without installing anything: every app is
 # treated as missing, and a "y" only prints the command it would run.

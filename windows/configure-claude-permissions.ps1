@@ -8,7 +8,8 @@
 #
 # Run it yourself, in your own terminal. Claude should not change its own
 # permission settings, so this is the user's step:
-#   pwsh -NoProfile -ExecutionPolicy Bypass -File .\configure-claude-permissions.ps1
+#   pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\configure-claude-permissions.ps1
+# (from the repo's root folder).
 #
 # Add -DryRun to print the merged settings without writing anything.
 #
@@ -25,12 +26,15 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Same commands for both of Claude Code's shell tools on Windows.
+# The script path is relative to the repo's root folder, which is where the
+# guide runs it from. (Older versions of this script added the same rule
+# without "windows\"; if you have it, it is harmless and is left alone.)
 $commands = @(
     'git push *',
     'winget install *',
     'npm install -g *',
     'npm.cmd install -g *',
-    'pwsh -NoProfile -ExecutionPolicy Bypass -File .\install-core-apps.ps1 *'
+    'pwsh -NoProfile -ExecutionPolicy Bypass -File .\windows\install-core-apps.ps1 *'
 )
 $rules = @()
 foreach ($tool in @('Bash', 'PowerShell')) {
