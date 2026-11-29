@@ -262,7 +262,8 @@ blurb = "Turns Mermaid diagram text into images (mmdc)."
 brew = "mermaid-cli"
 detect_cmd = ["mmdc"]
 [item.windows]
-run = ["npm.cmd install -g @mermaid-js/mermaid-cli"]
+run = ["npm.cmd install -g --allow-scripts=puppeteer @mermaid-js/mermaid-cli"]
+note = "npm 12 blocks install scripts by default; puppeteer's downloads the headless Chrome that mmdc renders with."
 detect_cmd = ["mmdc"]
 
 [[item]]
