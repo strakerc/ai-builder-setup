@@ -748,6 +748,9 @@ manual = "Open a new terminal, then press Ctrl+R. Sync is off; to sync between m
 winget = "Atuinsh.Atuin"
 detect_cmd = ["atuin"]
 # A fresh winget install isn't on this process's PATH yet, so reload it first.
-after = ["$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'); atuin setup --only --shell-history --shells powershell --sync off"]
+# --no-daemon: on Windows, when the daemon isn't running, the PowerShell hook starts it
+# from `atuin history start`; the daemon inherits that call's output pipe, so every
+# command waits until Ctrl+C (which kills the daemon, and the next command starts it again).
+after = ["$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'); atuin setup --only --shell-history --shells powershell --sync off --no-daemon"]
 rerun_after = true
 manual = "Open a new terminal, then press Ctrl+R. Setup hooks both PowerShell 7 and Windows PowerShell. Sync is off; to sync between machines, run atuin setup --sync cloud yourself."

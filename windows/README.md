@@ -458,10 +458,14 @@ and a line on each option, and every step can be skipped (`n` or `none`):
   [Atuin](https://atuin.sh/) (winget `Atuinsh.Atuin`): a full-screen search over
   every command from every terminal, with folder, duration and exit code. `fix`
   installs it and runs `atuin setup --only --shell-history --shells powershell
-  --sync off`, which hooks it into the profiles of both PowerShell 7 and Windows
-  PowerShell and leaves sync off. Nothing leaves the machine until you run
-  `atuin setup --sync cloud` yourself. Atuin also takes the up arrow;
-  `atuin setup --no-up-arrow` gives it back.
+  --sync off --no-daemon`, which hooks it into the profiles of both PowerShell 7
+  and Windows PowerShell and leaves sync off. Nothing leaves the machine until
+  you run `atuin setup --sync cloud` yourself. Atuin also takes the up arrow;
+  `atuin setup --no-up-arrow` gives it back. `--no-daemon` keeps Atuin's
+  background daemon off. With it on, the PowerShell hook starts the daemon
+  whenever it isn't running, and the daemon holds the hook's output open, so
+  every command you type waits until you press Ctrl+C. If that ever happens,
+  run `atuin setup --only --no-daemon` and open a new tab.
 
 Notes:
 

@@ -149,6 +149,11 @@ class ShellHistoryTests(unittest.TestCase):
             self.assertIn(f"atuin setup --only --shell-history --shells {shell} --sync off", spec["after"][0])
         self.assertIn("GetEnvironmentVariable('Path','User')", atuin["windows"]["after"][0])
 
+    def test_atuin_windows_keeps_daemon_off(self):
+        # With the daemon on, every PowerShell command stalls until Ctrl+C on Windows.
+        atuin = next(it for it in self.items if it["id"] == "atuin")
+        self.assertIn("--no-daemon", atuin["windows"]["after"][0])
+
     def test_builtin_tips_cover_psreadline_and_zsh(self):
         opt = next(o for o in self.choices["shell-history"]["option"] if o["id"] == "builtin")
         self.assertIn("PSReadLine", opt["tips_windows"])
