@@ -13,7 +13,7 @@ needs Python 3.12+.
   python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
   python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
   python machine_setup.py update          show what's new since this version, ask, then update
-  python machine_setup.py hook            add a Claude Code session-start check for new releases
+  python machine_setup.py hook            add a Claude Code + Codex session-start check for new releases
                                           (run it yourself)
   python machine_setup.py merge-hook      add a Claude Code hook that checks each PR merge first
                                           (optional; run it yourself)
@@ -599,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
     u = sub.add_parser("update", parents=[common], help="show what's new, ask, then update this checkout")
     u.add_argument("--notify", action="store_true", help="only print one line if a newer release is out")
     h = sub.add_parser("hook", parents=[common],
-                       help="add a Claude Code session-start check for new releases (run it yourself)")
+                       help="add a Claude Code and Codex session-start check for new releases (run it yourself)")
     h.add_argument("--yes", action="store_true", help="write without asking")
     mh = sub.add_parser("merge-hook", parents=[common],
                         help="add a Claude Code hook that checks each PR merge first (run it yourself)")
@@ -624,6 +624,8 @@ def main(argv: list[str] | None = None) -> int:
         step = session_hook if command == "hook" else merge_hook
         try:
             step.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
+            if command == "hook":
+                session_hook.apply_codex(dry_run=args.dry_run, yes=getattr(args, "yes", False))
         except ValueError as e:
             print(e)
             return 1

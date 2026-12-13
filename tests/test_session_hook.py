@@ -77,5 +77,58 @@ class ApplyTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
 
+class CodexTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.path = self.home / ".codex" / "hooks.json"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_skips_without_codex(self):
+        self.assertFalse(sh.apply_codex(self.path, yes=True, out=quiet, command=CMD))
+        self.assertFalse(self.path.exists())
+
+    def test_yes_writes_hook_with_windows_command(self):
+        self.path.parent.mkdir()
+        msgs = []
+        self.assertTrue(sh.apply_codex(self.path, yes=True, out=msgs.append, command=CMD, command_windows="& 'p' 's'"))
+        entry = json.loads(self.path.read_text())["hooks"]["SessionStart"][0]
+        self.assertEqual(entry["matcher"], "startup")
+        self.assertEqual(entry["hooks"][0]["command"], CMD)
+        self.assertEqual(entry["hooks"][0]["commandWindows"], "& 'p' 's'")
+        self.assertTrue(any("/hooks" in m for m in msgs))
+        # Running again changes nothing.
+        self.assertFalse(sh.apply_codex(self.path, yes=True, out=quiet, command=CMD, command_windows="& 'p' 's'"))
+
+    def test_keeps_other_codex_hooks(self):
+        self.path.parent.mkdir()
+        self.path.write_text(json.dumps({"description": "mine", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+        sh.apply_codex(self.path, yes=True, out=quiet, command=CMD)
+        data = json.loads(self.path.read_text())
+        self.assertEqual(data["description"], "mine")
+        self.assertIn("Stop", data["hooks"])
+        self.assertIn("SessionStart", data["hooks"])
+
+    def test_dry_run_and_no_write_nothing(self):
+        self.path.parent.mkdir()
+        sh.apply_codex(self.path, dry_run=True, out=quiet, command=CMD)
+        sh.apply_codex(self.path, inp=lambda _q: "n", out=quiet, command=CMD)
+        self.assertFalse(self.path.exists())
+
+    def test_windows_command_uses_call_operator_and_literal_quotes(self):
+        cmd = sh.codex_windows_command("C:\\Py\\python.exe", repo=Path("C:/Users/o'neil/$x setup"))
+        self.assertTrue(cmd.startswith("& 'C:/Py/python.exe' "))
+        self.assertIn("'C:/Users/o''neil/$x setup/machine_setup.py'", cmd)
+        self.assertTrue(cmd.endswith(" update --notify"))
+
+    def test_codex_home_env_wins(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(self.home / "ch")}):
+            self.assertEqual(sh.codex_path(), self.home / "ch" / "hooks.json")
+
+
 if __name__ == "__main__":
     unittest.main()
