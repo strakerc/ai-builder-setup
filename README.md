@@ -20,8 +20,8 @@ Get the repo first, then run every command from its root folder unless a
 step says otherwise:
 
 ```bash
-git clone https://github.com/strakerc/straker-ai-builder-setup
-cd straker-ai-builder-setup
+git clone https://github.com/strakerc/ai-builder-setup
+cd ai-builder-setup
 ```
 
 ## Step 0: Detect the OS
@@ -111,7 +111,7 @@ Every step takes `--dry-run`, and every step is safe to run again.
 ## Staying up to date
 
 This setup is released with version numbers. Each release has a section in
-[`CHANGELOG.md`](CHANGELOG.md), and [the releases page](https://github.com/strakerc/straker-ai-builder-setup/releases)
+[`CHANGELOG.md`](CHANGELOG.md), and [the releases page](https://github.com/strakerc/ai-builder-setup/releases)
 lists them. You'll hear about a new one three ways: `check` ends with a line
 about it, the session-start hook (step 5) tells Claude, or you can look
 yourself:
