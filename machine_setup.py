@@ -15,6 +15,8 @@ needs Python 3.12+.
   python machine_setup.py update          show what's new since this version, ask, then update
   python machine_setup.py hook            add a Claude Code session-start check for new releases
                                           (run it yourself)
+  python machine_setup.py merge-hook      add a Claude Code hook that checks each PR merge first
+                                          (optional; run it yourself)
 
 --dry-run (before or after the subcommand) prints what would happen and
 changes nothing. On a Mac use python3.
@@ -43,7 +45,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
-from tools import claude_permissions, install_rules, releases, session_hook, terminal_default  # noqa: E402
+from tools import claude_permissions, install_rules, merge_hook, releases, session_hook, terminal_default  # noqa: E402
 
 CATALOG = REPO / "catalog.toml"
 TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
@@ -599,6 +601,9 @@ def main(argv: list[str] | None = None) -> int:
     h = sub.add_parser("hook", parents=[common],
                        help="add a Claude Code session-start check for new releases (run it yourself)")
     h.add_argument("--yes", action="store_true", help="write without asking")
+    mh = sub.add_parser("merge-hook", parents=[common],
+                        help="add a Claude Code hook that checks each PR merge first (run it yourself)")
+    mh.add_argument("--yes", action="store_true", help="write without asking")
     sub.add_parser("validate", parents=[common], help="check catalog.toml for mistakes")
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
@@ -611,13 +616,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if command == "update":
         return releases.update(dry_run=args.dry_run, install_rules=rules_step)
-    if command in ("permissions", "hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
+    if command in ("permissions", "hook", "merge-hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
         print(f"Refusing to write the {command} step from inside Claude Code: Claude doesn't change its own")
         print("settings. Run this yourself in your own terminal (--dry-run is fine from Claude).")
         return 2
-    if command == "hook":
+    if command in ("hook", "merge-hook"):
+        step = session_hook if command == "hook" else merge_hook
         try:
-            session_hook.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
+            step.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
         except ValueError as e:
             print(e)
             return 1

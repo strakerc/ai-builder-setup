@@ -146,6 +146,12 @@ def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[st
         out(text.rstrip("\n"))
         out("Dry run: nothing was written.")
         return added
+    write(path, new, out)
+    return added
+
+
+def write(path: Path, settings: dict, out=print) -> None:
+    """Back up settings.json if it exists, then write the new settings."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -153,6 +159,5 @@ def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[st
         shutil.copy2(path, bak)
         out(f"Backed up the old file to {bak}")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+        f.write(json.dumps(settings, indent=2) + "\n")
     out(f"Wrote {path}. Start a new Claude session to pick it up.")
-    return added

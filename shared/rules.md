@@ -114,14 +114,33 @@ where it differs. The checks before a merge are the ones never to skip.
 - Before merging, recheck the base, the CI checks, open review threads and
   approvals. Then pin the merge to the head that CI tested:
   `gh pr merge --match-head-commit <sha>`.
+- Any check on that head that failed, is still pending or was cancelled,
+  required or not, goes to the person first. Name each one and its state, and
+  merge only on their yes. Branch protection still blocks a failing required
+  check whatever they answer, so there the way on is a fix or a wait. When the
+  only pending check is a review bot such as CodeRabbit, say it may be
+  rate-limited rather than failing.
 - Squash by default.
 - When several sessions work in one repo, one of them merges. The others hand
   it branches that are ready, and never merge or update a branch themselves.
 - After a merge, retarget any PRs stacked on this one before deleting the
   branch. Follow the merge until CI and any deploy finish (see "CI and
-  deploys"). Then remove the worktree, the local branch and your remote
-  branch, after checking that nothing unpushed would be lost, that the remote
-  branch's tip is the merged head, and that no open PR is based on it.
+  deploys"). Then remove the worktree and the local branch, after checking
+  that nothing unpushed would be lost.
+- Delete your branch on the remote too, unless the person asked to keep it.
+  Do it only while it still points at the merged head, no open PR is based on
+  it or uses it as its head (`gh pr list --base <branch> --state open` and
+  `gh pr list --head <branch> --state open` both list nothing), and it isn't
+  in a fork. Show
+  `git push --force-with-lease='refs/heads/<branch>:<merged head>' origin --delete '<branch>'`
+  and run it after a yes. Read both PR lists again just before running it,
+  since the delete closes a PR opened in the meantime. If the lease refuses,
+  someone pushed after the merge: leave the branch and tell the person what
+  it now holds.
+- Don't turn on GitHub's setting to delete head branches automatically. It
+  deletes the branch at the merge, before stacked PRs move to the new base,
+  which can close them
+  ([cli/cli#14223](https://github.com/cli/cli/issues/14223)).
 
 ## CI and deploys
 
