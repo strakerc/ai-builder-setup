@@ -2,8 +2,9 @@
 
 Why: in auto mode Claude Code refuses some setup commands outright (a push to
 main, global installs) with no prompt to approve. Allow rules let those run;
-ask rules keep force pushes behind a prompt; deny rules stop Claude from
-running the permissions step on itself.
+ask rules keep force pushes and destructive git (reset --hard, clean,
+branch -D, dropped stashes, gh repo delete) behind a prompt; deny rules stop
+Claude from running the permissions step on itself.
 
 The person runs this themselves. Claude doesn't change its own permissions,
 so the runner refuses to write when it is started from inside Claude Code.
@@ -45,6 +46,24 @@ ASK_COMMANDS = [
     "git push * --force*",
     "git push * --force-with-lease*",
     "git push * -f*",
+]
+
+# Commands that throw away work or delete something for good. They ask rather
+# than deny, so the person can still say yes, and auto mode can't approve
+# them on its own. Like any Bash rule they match the command as Claude writes
+# it, so an unusual spelling such as `git -C . reset --hard` gets past them.
+ASK_COMMANDS += [
+    "git reset --hard*",
+    "git reset * --hard*",
+    "git clean *",
+    "git branch -D*",
+    "git branch * -D*",
+    "git stash drop*",
+    "git stash clear*",
+    "git checkout .",
+    "git checkout -- *",
+    "git restore *",
+    "gh repo delete*",
 ]
 
 # Claude must not run the permissions or hook step itself (deny beats allow);

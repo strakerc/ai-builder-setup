@@ -12,6 +12,12 @@ Things that cost time once, written down so they don't again.
 - **Cowork doesn't see plugins installed from the CLI.** Add them in the
   Claude app as well if you want them there.
 
+## Skills
+
+- **Vendor a skill only when there's no plugin for it.** A copied skill
+  stops getting fixes. When you do copy one, add a `SOURCE.md` next to it
+  that names the upstream repo and commit, so it can be updated later.
+
 ## Claude Code hooks
 
 - **A PreToolUse hook sees only the command Claude types.** A wrapper script
@@ -34,6 +40,13 @@ Things that cost time once, written down so they don't again.
 - **Merged branches pile up on the remote.** Removing a worktree and its
   local branch leaves the remote branch behind, so delete that as part of the
   same cleanup.
+
+## Deploys
+
+- **Warnings hide in the middle of the output.** A Wrangler deploy once
+  printed a drift warning that a trimmed view of the output (`tail`, `head`,
+  `grep`) hid. For deploys, migrations and releases, write the output to a
+  file and read all of it before calling the step done.
 
 ## Auto mode
 

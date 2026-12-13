@@ -10,7 +10,8 @@ needs Python 3.12+.
                                           coding tools, optional extras, paid tools, secrets manager,
                                           default shell (Windows), shell history
   python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets, shell or history
-  python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
+  python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md,
+                                          and shared/skills/ into ~/.claude/skills and ~/.agents/skills
   python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
   python machine_setup.py update          show what's new since this version, ask, then update
   python machine_setup.py hook            add a Claude Code session-start check for new releases
@@ -572,8 +573,9 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
 def rules_step(dry_run: bool = False, yes: bool = False) -> None:
     """Install the rules (showing the change and asking first) and record the version."""
     install_rules.install(dry_run=dry_run, yes=yes)
-    # Record the version only when every file now holds these rules (none declined).
-    if not dry_run and install_rules.all_current():
+    install_rules.install_skills(dry_run=dry_run, yes=yes)
+    # Record the version only when every file now holds these rules and skills (none declined).
+    if not dry_run and install_rules.all_current() and install_rules.skills_current():
         try:
             releases.record_rules_installed()
         except OSError:
@@ -593,7 +595,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--step", choices=list(STEPS), help="run only this step")
     f.add_argument("--tools", action="store_true", help=argparse.SUPPRESS)     # old flag: every step runs now
     f.add_argument("--optional", action="store_true", help=argparse.SUPPRESS)  # old flag: every step runs now
-    r = sub.add_parser("rules", parents=[common], help="install shared/rules.md for Claude Code and Codex")
+    r = sub.add_parser("rules", parents=[common],
+                       help="install shared/rules.md and shared/skills/ for Claude Code and Codex")
     r.add_argument("--yes", action="store_true", help="write without asking (after a --dry-run was approved)")
     sub.add_parser("permissions", parents=[common], help="add Claude Code permission rules (run it yourself)")
     u = sub.add_parser("update", parents=[common], help="show what's new, ask, then update this checkout")

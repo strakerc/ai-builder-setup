@@ -11,6 +11,12 @@ Targets: ~/.claude/CLAUDE.md (Claude Code) and ~/.codex/AGENTS.md (Codex).
 A missing file is created. An existing file is backed up next to itself
 before any change, and keeps its line endings (CRLF or LF).
 
+The skills in shared/skills/ go with the rules: each SKILL.md is copied to
+~/.claude/skills/<name>/SKILL.md (Claude Code) and
+~/.agents/skills/<name>/SKILL.md (Codex). The rules point at them, so they
+are installed and updated together, with the same show-and-ask step. Only
+SKILL.md is copied, and a skill removed from the repo isn't uninstalled.
+
 Before writing, it shows the change to each file and asks y/n. --yes skips
 the question (for when the person has already seen the --dry-run output and
 said yes); --dry-run shows the change and writes nothing.
@@ -30,6 +36,7 @@ END = "<!-- machine-setup:rules:end -->"
 
 REPO = Path(__file__).resolve().parent.parent
 RULES_FILE = REPO / "shared" / "rules.md"
+SKILLS_DIR = REPO / "shared" / "skills"
 
 
 def default_targets(home: Path | None = None) -> list[Path]:
@@ -157,5 +164,51 @@ def install(targets: list[Path] | None = None, rules: str | None = None,
         write_text(path, new)
         out(f"Wrote rules to {path}")
     if dry_run:
-        out("Dry run: nothing was written.")
+        out("Dry run: no rules file was written.")
+    return changed
+
+
+# ---------------------------------------------------------------- skills
+
+def skill_targets(home: Path | None = None, skills_dir: Path = SKILLS_DIR) -> list[tuple[Path, Path]]:
+    """(source SKILL.md, installed SKILL.md) for each skill and each agent."""
+    home = home or Path.home()
+    roots = [home / ".claude" / "skills", home / ".agents" / "skills"]
+    sources = sorted(skills_dir.glob("*/SKILL.md")) if skills_dir.is_dir() else []
+    return [(src, root / src.parent.name / "SKILL.md") for root in roots for src in sources]
+
+
+def skills_current(home: Path | None = None, skills_dir: Path = SKILLS_DIR) -> bool:
+    """True when every installed skill file matches this checkout."""
+    for src, dest in skill_targets(home, skills_dir):
+        if read_text(dest) != read_text(src):
+            return False
+    return True
+
+
+def install_skills(home: Path | None = None, skills_dir: Path = SKILLS_DIR, dry_run: bool = False,
+                   yes: bool = False, inp=input, out=print) -> list[Path]:
+    """Copy each skill's SKILL.md into place. Shows each change and asks first,
+    like install(). Returns the paths that changed (or would change)."""
+    changed = []
+    for src, dest in skill_targets(home, skills_dir):
+        new = read_text(src)
+        old = read_text(dest)
+        if old == new:
+            out(f"[ok] {dest}: skill already up to date.")
+            continue
+        show_diff(dest, old, new, out)
+        if dry_run:
+            changed.append(dest)
+            continue
+        if not yes and not ask_yes_no(f"Write this skill to {dest}?", inp, out):
+            out(f"  Left {dest} as it was.")
+            continue
+        changed.append(dest)
+        if old is not None:
+            out(f"Backed up {dest} to {backup(dest)}")
+        write_text(dest, new)
+        out(f"Wrote skill to {dest}")
+    if dry_run and changed:
+        out("Dry run: no skill was written.")
     return changed

@@ -36,6 +36,17 @@ class MergeTests(unittest.TestCase):
                             "git push * --force*"):
                 self.assertIn(f"{tool}({pattern})", ask)
 
+    def test_ask_rules_for_destructive_git_both_tools(self):
+        new, _ = cp.merge({})
+        ask = new["permissions"]["ask"]
+        for tool in ("Bash", "PowerShell"):
+            for pattern in ("git reset --hard*", "git clean *", "git branch -D*", "git stash drop*",
+                            "git stash clear*", "git checkout .", "git checkout -- *", "git restore *",
+                            "gh repo delete*"):
+                self.assertIn(f"{tool}({pattern})", ask)
+        # Asked, never denied: the person can still say yes.
+        self.assertFalse(any("reset --hard" in r for r in new["permissions"]["deny"]))
+
     def test_runner_rules_and_self_permission_deny(self):
         new, _ = cp.merge({})
         allow, deny = new["permissions"]["allow"], new["permissions"]["deny"]
