@@ -5,6 +5,13 @@ release-please from the Conventional Commit messages on main; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.2.1](https://github.com/strakerc/ai-builder-setup/compare/v1.2.0...v1.2.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **shell:** guard tool init lines so a missing tool doesn't break new shells ([#12](https://github.com/strakerc/ai-builder-setup/issues/12)) ([67fbb1b](https://github.com/strakerc/ai-builder-setup/commit/67fbb1b5728efe26132185a4747ec32540c9e17e))
+
 ## [1.2.0](https://github.com/strakerc/ai-builder-setup/compare/v1.1.1...v1.2.0) (2026-12-13)
 
 
