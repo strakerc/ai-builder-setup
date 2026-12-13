@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,7 +44,12 @@ class MergeTests(unittest.TestCase):
         odd = Path("/tmp/$(echo EXPANDED) `x` dir")
         cmd = sh.hook_command("/opt/py $HOME/python3", repo=odd, windows=False)
         self.assertEqual(shlex.split(cmd)[:2], ["/opt/py $HOME/python3", (odd / "machine_setup.py").as_posix()])
-        out = subprocess.run(["sh", "-c", "printf '%s\\n' " + cmd.rsplit(" update", 1)[0]],
+        # Run it through a real POSIX shell: sh on PATH, or Git for Windows' own.
+        sh_exe = shutil.which("sh") or next((p for p in (r"C:\Program Files\Git\bin\sh.exe",)
+                                             if Path(p).is_file()), None)
+        if sh_exe is None:
+            return                      # no POSIX shell here; shlex.split above covers the quoting
+        out = subprocess.run([sh_exe, "-c", "printf '%s\\n' " + cmd.rsplit(" update", 1)[0]],
                              capture_output=True, text=True).stdout
         self.assertNotIn("EXPANDED\n", out.replace("$(echo EXPANDED)", ""))
         self.assertIn("$(echo EXPANDED)", out)

@@ -12,6 +12,29 @@ Things that cost time once, written down so they don't again.
 - **Cowork doesn't see plugins installed from the CLI.** Add them in the
   Claude app as well if you want them there.
 
+## Claude Code hooks
+
+- **A PreToolUse hook sees only the command Claude types.** A wrapper script
+  or tool that runs `gh pr merge` itself does it out of the hook's sight, so a
+  hook on `gh pr merge` has to match the wrapper's command too.
+- **A failed lookup isn't an empty one.** When a hook can't read a PR's
+  checks, it should ask, not treat that as "no checks".
+
+## GitHub
+
+- **Branch protection only blocks required checks.** A failing check the repo
+  doesn't require, such as an extra OS leg or a scanner, merges without a word
+  unless someone looks at every check on the head.
+- **Auto-deleting a merged branch can close the PRs stacked on it.** GitHub
+  says deleting the branch moves those PRs to its base, but it has been seen
+  to close them instead
+  ([cli/cli#14223](https://github.com/cli/cli/issues/14223)). A closed PR's
+  base can't be changed, and once its own branch moves it can't be reopened.
+  Retarget stacked PRs yourself, then delete the branch.
+- **Merged branches pile up on the remote.** Removing a worktree and its
+  local branch leaves the remote branch behind, so delete that as part of the
+  same cleanup.
+
 ## Auto mode
 
 - **Auto mode refuses some commands outright**, with no prompt to approve:

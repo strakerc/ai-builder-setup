@@ -106,6 +106,25 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    python machine_setup.py hook
    ```
 
+6. **Optional: check each PR merge before it runs.** Ask first; skip it if
+   the person doesn't want it. **The person runs this, not Claude**, because
+   it writes `~/.claude/settings.json`. It adds a hook that runs before each
+   command Claude types. When the command merges a PR (`gh pr merge`, or
+   `gh api` on a PR's merge endpoint), the hook blocks a merge that isn't
+   pinned to a commit, is behind its base, or uses `--admin` or
+   `--delete-branch`. It asks the person about any check that failed, is
+   pending or was cancelled, and when it can't reach GitHub or can't tell
+   which repository the merge is for. Other commands pass straight through:
+
+   ```powershell
+   python machine_setup.py merge-hook
+   ```
+
+   It backs up the Merging rules; it doesn't replace them. It sees only the
+   command Claude types, so a script that merges by itself gets past it, and
+   it does nothing in Codex. To turn it off, delete its entry under
+   `PreToolUse` in `~/.claude/settings.json`.
+
 Every step takes `--dry-run`, and every step is safe to run again.
 
 ## Staying up to date
@@ -157,6 +176,6 @@ These apply on both operating systems. Each guide adds its own details.
   rules step, run `python machine_setup.py rules --dry-run`, show the user
   the change, and run `rules --yes` only after they say yes. Claude
   doesn't change its own Claude Code settings, even when asked:
-  `python machine_setup.py permissions` and `hook` are the user's steps
-  (Steps 4 and 5 above), and the runner refuses to write them from inside
-  Claude Code.
+  `python machine_setup.py permissions`, `hook` and `merge-hook` are the
+  user's steps (Steps 4 to 6 above), and the runner refuses to write them
+  from inside Claude Code.
