@@ -11,7 +11,11 @@ Targets: ~/.claude/CLAUDE.md (Claude Code) and ~/.codex/AGENTS.md (Codex).
 A missing file is created. An existing file is backed up next to itself
 before any change, and keeps its line endings (CRLF or LF).
 
-Run through the runner:  python machine_setup.py rules [--dry-run]
+Before writing, it shows the change to each file and asks y/n. --yes skips
+the question (for when the person has already seen the --dry-run output and
+said yes); --dry-run shows the change and writes nothing.
+
+Run through the runner:  python machine_setup.py rules [--dry-run] [--yes]
 """
 
 from __future__ import annotations
@@ -86,9 +90,50 @@ def backup(path: Path) -> Path:
     return dest
 
 
+def show_diff(path: Path, old: str | None, new: str, out=print) -> None:
+    out(f"Would update {path}:" if old is not None else f"Would create {path}:")
+    diff = difflib.unified_diff(
+        (old or "").replace("\r\n", "\n").splitlines(),
+        new.replace("\r\n", "\n").splitlines(),
+        fromfile=str(path) if old is not None else "/dev/null",
+        tofile=str(path), lineterm="")
+    for line in diff:
+        out("  " + line)
+
+
+def ask_yes_no(question: str, inp=input, out=print) -> bool:
+    while True:
+        try:
+            answer = inp(f"{question} [y/n] ").strip().lower()
+        except EOFError:
+            out("")
+            return False
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        out("  Please answer y or n.")
+
+
+def all_current(targets: list[Path] | None = None, rules: str | None = None) -> bool:
+    """True when every target already holds exactly these rules."""
+    targets = targets or default_targets()
+    if rules is None:
+        rules = RULES_FILE.read_text(encoding="utf-8")
+    for path in targets:
+        old = read_text(path)
+        if old is None or merge(old, rules) != old:
+            return False
+    return True
+
+
 def install(targets: list[Path] | None = None, rules: str | None = None,
-            dry_run: bool = False, out=print) -> list[Path]:
-    """Install the rules. Returns the paths that changed (or would change)."""
+            dry_run: bool = False, yes: bool = False, inp=input, out=print) -> list[Path]:
+    """Install the rules. Returns the paths that changed (or would change).
+
+    Shows each change first. Writes a file only after a y (or with yes=True);
+    a dry run writes nothing.
+    """
     targets = targets or default_targets()
     if rules is None:
         rules = RULES_FILE.read_text(encoding="utf-8")
@@ -99,17 +144,14 @@ def install(targets: list[Path] | None = None, rules: str | None = None,
         if old == new:
             out(f"[ok] {path}: rules already up to date.")
             continue
-        changed.append(path)
+        show_diff(path, old, new, out)
         if dry_run:
-            out(f"Would update {path}:" if old is not None else f"Would create {path}:")
-            diff = difflib.unified_diff(
-                (old or "").replace("\r\n", "\n").splitlines(),
-                new.replace("\r\n", "\n").splitlines(),
-                fromfile=str(path) if old is not None else "/dev/null",
-                tofile=str(path), lineterm="")
-            for line in diff:
-                out("  " + line)
+            changed.append(path)
             continue
+        if not yes and not ask_yes_no(f"Write these rules to {path}?", inp, out):
+            out(f"  Left {path} as it was.")
+            continue
+        changed.append(path)
         if old is not None:
             out(f"Backed up {path} to {backup(path)}")
         write_text(path, new)

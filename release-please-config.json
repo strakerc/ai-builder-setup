@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "49e2f1c5a12054b7bdd92510cd7c2d78e2fcf69d",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "straker-ai-builder-setup",
+      "changelog-path": "CHANGELOG.md",
+      "include-component-in-tag": false
+    }
+  }
+}

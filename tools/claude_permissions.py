@@ -46,7 +46,8 @@ ASK_COMMANDS = [
     "git push * -f*",
 ]
 
-# Claude must not run the permissions step itself (deny beats allow).
+# Claude must not run the permissions or hook step itself (deny beats allow);
+# both write ~/.claude/settings.json.
 # The runner also refuses to write when it sees it's inside Claude Code; these
 # rules are the second line.
 DENY_COMMANDS = [
@@ -56,6 +57,12 @@ DENY_COMMANDS = [
     "python machine_setup.py * permissions*",
     "python3 machine_setup.py * permissions*",
     "py machine_setup.py * permissions*",
+    "python machine_setup.py hook*",
+    "python3 machine_setup.py hook*",
+    "py machine_setup.py hook*",
+    "python machine_setup.py * hook*",
+    "python3 machine_setup.py * hook*",
+    "py machine_setup.py * hook*",
     "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\windows\\configure-claude-permissions.ps1*",
 ]
 

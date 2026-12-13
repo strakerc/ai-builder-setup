@@ -173,8 +173,10 @@ Then, from the repo's root folder:
 python3 machine_setup.py check            # report only, changes nothing
 python3 machine_setup.py fix              # walks through every choice, each with an explanation
 python3 machine_setup.py fix --step tools # just one step: core, tools, extras, paid, secrets, shell or history
-python3 machine_setup.py rules            # working rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
+python3 machine_setup.py rules            # working rules into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md (asks first)
 python3 machine_setup.py permissions      # Claude Code permission rules: run this one yourself
+python3 machine_setup.py hook             # optional: a session-start note when a new release is out (yourself)
+python3 machine_setup.py update           # later: see what's new and update
 ```
 
 Add `--dry-run` to any of them to see the commands without running them.

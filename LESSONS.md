@@ -19,6 +19,10 @@ Things that cost time once, written down so they don't again.
   and some writes to config files. Run one plain command per call. When a
   command is refused, hand it to the person to run rather than looking for a
   way around it.
+- **In a worktree session, auto mode refuses writes to `/tmp`** and arguments
+  built with `$(cat file)`. Write scratch files in a folder under your home
+  directory, such as `~/.cache/<task>/` (it works on a Mac and in Git Bash on
+  Windows), and pass them with a file option such as `--body-file`.
 
 ## zsh
 
@@ -30,6 +34,9 @@ Things that cost time once, written down so they don't again.
 - **`!` in double quotes triggers history expansion** in an interactive zsh.
   Use single quotes, or escape it. `tests/` checks every shell block in these
   guides for this.
+- **An unquoted `$var` doesn't split on spaces.** Unlike bash, zsh passes
+  `$ids` as one word, so `for id in $ids` runs once with the whole string.
+  Use an array, or list the values literally.
 
 ## CodeRabbit
 
@@ -37,8 +44,20 @@ Things that cost time once, written down so they don't again.
   Don't quote the phrase in a description when you only mean to talk about it.
 - **It misreports whether threads are resolved.** Check the threads on GitHub
   rather than trusting its summary.
-- **Failed pre-merge checks only show in its summary table**, not as review
-  comments. Read the table.
+- **Its summary comment changes in place.** CodeRabbit edits one summary
+  comment after each review rather than posting a new one, so anything that
+  only reports new comments misses it. Check that the summary names the
+  current head commit before trusting what it says.
+- **The CLI can be signed in and still unable to review.** `coderabbit review`
+  can fail with "access could not be authenticated" while `coderabbit auth
+  status` looks fine. Upgrade the CLI, log out, log in again, and pick the
+  right organization when it asks.
+
+## Codex
+
+- **`codex review` won't take `--base` together with custom instructions.**
+  For a review with its own instructions, name the range in the instructions
+  instead: `codex review 'Review only git diff origin/main...HEAD for ...'`.
 
 ## Security reviews
 

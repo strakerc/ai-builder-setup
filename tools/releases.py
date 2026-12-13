@@ -1,0 +1,216 @@
+"""Versions, release notes and updates for this setup.
+
+The repo is released with release-please: every merge to main updates a
+release PR, and merging that PR tags a release (vX.Y.Z), bumps version.txt and
+adds a section to CHANGELOG.md.
+
+This module tells people who already ran the setup that there's something new:
+
+  python machine_setup.py update            show what changed, ask, then update
+  python machine_setup.py update --notify   one line if a newer release is out
+                                            (for the Claude Code session-start hook)
+
+The setup's state (the version whose rules were last installed, and when the
+last check ran) lives in ~/.ai-builder-setup/state.json.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+VERSION_FILE = REPO / "version.txt"
+CHANGELOG = "CHANGELOG.md"
+TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+NOTIFY_EVERY = 24 * 60 * 60   # seconds between network checks from the hook
+NOTIFY_FETCH_TIMEOUT = 10     # seconds; keeps a session start from hanging
+
+
+def parse(v: str) -> tuple[int, int, int] | None:
+    m = TAG.match(v if v.startswith("v") else "v" + v)
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def fmt(v: tuple[int, int, int]) -> str:
+    return "v{}.{}.{}".format(*v)
+
+
+def local_version(repo: Path = REPO) -> tuple[int, int, int] | None:
+    try:
+        return parse((repo / "version.txt").read_text(encoding="utf-8").strip())
+    except OSError:
+        return None
+
+
+# ---------------------------------------------------------------- state
+
+def state_path(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".ai-builder-setup" / "state.json"
+
+
+def load_state(home: Path | None = None) -> dict:
+    try:
+        data = json.loads(state_path(home).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict, home: Path | None = None) -> None:
+    path = state_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+def record_rules_installed(home: Path | None = None, repo: Path = REPO) -> None:
+    v = local_version(repo)
+    if v is None:
+        return
+    state = load_state(home)
+    state["rules_version"] = fmt(v)
+    save_state(state, home)
+
+
+# ---------------------------------------------------------------- git
+
+def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def fetch_tags(repo: Path = REPO, timeout: int = 30) -> bool:
+    r = git(repo, "fetch", "--quiet", "--tags", "origin", timeout=timeout)
+    return bool(r and r.returncode == 0)
+
+
+def latest_tag(repo: Path = REPO) -> tuple[int, int, int] | None:
+    r = git(repo, "tag", "--list", "v*")
+    if not r or r.returncode != 0:
+        return None
+    versions = [v for v in (parse(t.strip()) for t in r.stdout.splitlines()) if v]
+    return max(versions) if versions else None
+
+
+def changelog_at(tag: tuple[int, int, int], repo: Path = REPO) -> str:
+    r = git(repo, "show", f"{fmt(tag)}:{CHANGELOG}")
+    return r.stdout if r and r.returncode == 0 else ""
+
+
+def notes_between(changelog: str, have: tuple[int, int, int] | None,
+                  latest: tuple[int, int, int]) -> str:
+    """The CHANGELOG sections newer than `have`, up to and including `latest`.
+
+    release-please writes one section per release, headed `## [1.2.0](...)`
+    or `## 1.2.0`.
+    """
+    head = re.compile(r"^##\s+\[?(\d+\.\d+\.\d+)\]?", re.M)
+    marks = list(head.finditer(changelog))
+    keep = []
+    for i, m in enumerate(marks):
+        v = parse(m[1])
+        if v is None or v > latest or (have is not None and v <= have):
+            continue
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(changelog)
+        keep.append(changelog[m.start():end].strip())
+    return "\n\n".join(keep)
+
+
+def worktree_clean(repo: Path = REPO) -> bool:
+    r = git(repo, "status", "--porcelain")
+    return bool(r and r.returncode == 0 and not r.stdout.strip())
+
+
+def current_branch(repo: Path = REPO) -> str:
+    r = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    return r.stdout.strip() if r and r.returncode == 0 else ""
+
+
+# ---------------------------------------------------------------- commands
+
+def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None,
+           out=print, dry_run: bool = False, fetch=None) -> int:
+    """Print one line when a newer release is out. Quiet otherwise; never fails.
+
+    Tries GitHub at most once a day, whether or not the try works, so an
+    offline machine doesn't wait on a fetch at every session start. A dry run
+    fetches nothing and writes no state; it reports from the tags already here.
+    """
+    fetch = fetch or (lambda r: fetch_tags(r, timeout=NOTIFY_FETCH_TIMEOUT))
+    now = time.time() if now is None else now
+    state = load_state(home)
+    try:
+        last = float(state.get("last_check", 0))
+    except (TypeError, ValueError):
+        last = 0.0
+    if not dry_run and now - last >= NOTIFY_EVERY:
+        state["last_check"] = now   # record the attempt first, even if the fetch fails
+        try:
+            save_state(state, home)
+        except OSError:
+            pass
+        fetch(repo)
+    have, latest = local_version(repo), latest_tag(repo)
+    if have and latest and latest > have:
+        out(f"Straker's AI builder setup {fmt(latest)} is out (this machine has {fmt(have)}). "
+            f"To see what changed and update, run: python machine_setup.py update  (in {repo})")
+    return 0
+
+
+def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
+           install_rules=None) -> int:
+    """Show what's new since this checkout's version, ask, then fast-forward to it."""
+    have = local_version(repo)
+    out(f"This checkout is {fmt(have) if have else 'unversioned'}. Checking GitHub for releases...")
+    if not fetch_tags(repo):
+        out("Couldn't reach GitHub (git fetch failed). Nothing was changed.")
+        return 1
+    latest = latest_tag(repo)
+    if latest is None:
+        out("No releases have been published yet. Nothing to update.")
+        return 0
+    if have is not None and latest <= have:
+        out(f"You're on the latest release ({fmt(have)}).")
+        return 0
+
+    notes = notes_between(changelog_at(latest, repo), have, latest)
+    out("")
+    out(f"What's new in {fmt(latest)}:" if have is None else f"What changed from {fmt(have)} to {fmt(latest)}:")
+    out(notes or "(no release notes found)")
+    out("")
+
+    if not worktree_clean(repo):
+        out("This checkout has changes of its own, so it wasn't updated. Commit or stash them,")
+        out("then run update again.")
+        return 1
+    branch = current_branch(repo)
+    if branch != "main":
+        out(f"This checkout is on '{branch}', not main, so it wasn't updated. Switch to main first.")
+        return 1
+    if dry_run:
+        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules.")
+        return 0
+
+    from tools.install_rules import ask_yes_no  # same y/n prompt as the rules step
+    if not ask_yes_no(f"Update this checkout to {fmt(latest)}?", inp, out):
+        out("Left it as it was. Run update again any time.")
+        return 0
+    r = git(repo, "merge", "--ff-only", fmt(latest))
+    if not r or r.returncode != 0:
+        out("Couldn't fast-forward main to the release, so nothing was changed:")
+        out((r.stderr if r else "git didn't run").strip())
+        return 1
+    out(f"Updated to {fmt(latest)}.")
+    out("")
+    out("The working rules may have changed. Here's the rules step, which asks before writing:")
+    if install_rules is not None:
+        install_rules()
+    out("")
+    out("New tools, if any, show up in: python machine_setup.py check")
+    return 0
