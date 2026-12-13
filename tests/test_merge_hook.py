@@ -42,24 +42,24 @@ def answer(command, gh):
 
 class FindMergesTests(unittest.TestCase):
     def test_pr_merge_with_options(self):
-        [m] = mh.find_merges(f"gh pr merge 7 --squash --match-head-commit={HEAD} -R o/r -b 'x y'")
+        [m] = mh.find_merges(f"gh pr merge 7 --squash --match-head-commit={HEAD} -R o/r -b 'x y'")[0]
         self.assertEqual((m["selector"], m["repo"], m["pin"]), ("7", "o/r", HEAD))
 
     def test_merge_after_other_commands(self):
-        [m] = mh.find_merges("git fetch origin && cd repo\ngh pr merge --squash")
+        [m] = mh.find_merges("git fetch origin && cd repo\ngh pr merge --squash")[0]
         self.assertIsNone(m["selector"])
 
     def test_api_merge_needs_put(self):
-        [m] = mh.find_merges(f"gh api -X PUT repos/o/r/pulls/7/merge -f sha={HEAD} -f merge_method=squash")
+        [m] = mh.find_merges(f"gh api -X PUT repos/o/r/pulls/7/merge -f sha={HEAD} -f merge_method=squash")[0]
         self.assertEqual((m["kind"], m["selector"], m["repo"], m["pin"]), ("api", "7", "o/r", HEAD))
-        self.assertEqual(mh.find_merges("gh api repos/o/r/pulls/7/merge"), [])
+        self.assertEqual(mh.find_merges("gh api repos/o/r/pulls/7/merge")[0], [])
 
     def test_not_merges(self):
         for c in ['echo "gh pr merge 7"', "gh pr view 7", "gh pr list --state merged", "git merge main"]:
-            self.assertEqual(mh.find_merges(c), [], c)
+            self.assertEqual(mh.find_merges(c)[0], [], c)
 
     def test_windows_path_to_gh(self):
-        self.assertEqual(len(mh.find_merges(r"'C:\Program Files\GitHub CLI\gh.exe' pr merge 7")), 1)
+        self.assertEqual(len(mh.find_merges(r"'C:\Program Files\GitHub CLI\gh.exe' pr merge 7")[0]), 1)
 
 
 class DecideTests(unittest.TestCase):
@@ -169,7 +169,7 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_preview_option_value_is_not_the_endpoint(self):
-        self.assertEqual(len(mh.find_merges("gh api -p nebula -X PUT repos/o/r/pulls/7/merge")), 1)
+        self.assertEqual(len(mh.find_merges("gh api -p nebula -X PUT repos/o/r/pulls/7/merge")[0]), 1)
 
     def test_out_of_time_asks(self):
         old = mh.BUDGET
@@ -189,7 +189,7 @@ class DecideTests(unittest.TestCase):
     def test_codex_parsing_cases(self):
         cases = {
             # (command, expected decision or None)
-            "printf '%s\\n' gh pr merge": "ask",                                   # not run, but mentions it
+            "printf '%s\\n' gh pr merge": None,                                    # only printed
             "(gh pr merge 7)": "deny",                                               # subshell
             "x=$(gh pr merge 7)": "deny",
             "GH_TOKEN=x gh pr merge 7": "deny",                                      # env prefix
@@ -213,6 +213,47 @@ class DecideTests(unittest.TestCase):
             got = out and out["hookSpecificOutput"]["permissionDecision"]
             self.assertEqual(got, want, cmd)
 
+    def test_codex_round_two_cases(self):
+        cases = {
+            f"gh --repo=o/r pr merge 7": "deny",                                     # P1: flags before the verb
+            f"gh pr -R o/r merge 7": "deny",
+            f"gh pr merge 7 -sd --match-head-commit {HEAD}": "deny",                 # bundled -s -d
+            f"# Merge after CI\ngh pr merge 7": "deny",                              # comment, then the merge
+            f"gh pr merge 6 --disable-auto # done\ngh pr merge 7": "deny",
+            f"gh pr merge 7 --subject ';' --match-head-commit {HEAD}": None,         # quoted ; is text
+            f"gh pr merge 7 --subject 'a && b' --match-head-commit {HEAD}": None,
+            'gh api -X PUT "repos/o/r/pulls/$pr/merge" --input body.json': "deny",   # dynamic PR + --input
+            'gh api -X PUT "repos/o/r/pulls/$pr/merge"': "deny",                     # dynamic PR, no pin
+            f"GH_HOST=ghe.example.com gh api -X PUT repos/o/r/pulls/7/merge -f sha={HEAD}": "ask",
+            f"gh api --hostname ghe.example.com -X PUT repos/o/r/pulls/7/merge -f sha={HEAD}": None,
+            f"cd..; gh pr merge 7 --match-head-commit {HEAD}": "ask",                # PowerShell shortcut
+            "gh api repos/o/r/pulls/7/merge": None,                                  # a GET: read-only
+            "echo 'gh pr merge 7'": None,
+            "gh pr merge --help": None,
+            "gh pr merge 7 --help=false": "deny",
+            f"gh api -X PUT repos/o/r/pulls/7/merge -F sha=@head.txt": "ask",       # pin in a file
+            "bash -c 'gh pr merge 7'": "ask",                                        # handed to a shell
+        }
+        for cmd, want in cases.items():
+            gh = fake_gh()
+            if "ghe.example.com" in cmd and "--hostname" in cmd:
+                def gh(args, cwd, timeout=None, _inner=fake_gh()):
+                    return _inner(args, cwd).replace("https://github.com/", "https://ghe.example.com/")
+            out = answer(cmd, gh)
+            got = out and out["hookSpecificOutput"]["permissionDecision"]
+            self.assertEqual(got, want, cmd)
+
+    def test_quoted_newline_is_not_a_new_command(self):
+        [m] = mh.find_merges(f"gh pr merge 7 --body 'line one\nline two' --match-head-commit {HEAD}")[0]
+        self.assertEqual(m["pin"], HEAD)
+
+    def test_reads_utf8_bytes(self):
+        out = io.StringIO()
+        raw = json.dumps({"tool_input": {"command": "gh pr merge 7"}, "cwd": "C:/Users/René"},
+                         ensure_ascii=False).encode("utf-8")
+        mh.main(io.BytesIO(raw), out)
+        self.assertEqual(json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_attached_repo_is_looked_up(self):
         gh = fake_gh()
         answer(f"gh pr merge 7 -Rother/repo --match-head-commit {HEAD}", gh)
@@ -222,6 +263,25 @@ class DecideTests(unittest.TestCase):
         out = mh.decide({"tool_name": "PowerShell", "tool_input": {"command": "gh pr merge 7 `\n --admin"}},
                         gh=fake_gh())
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_find_gh_skips_a_link_into_the_working_folder(self):
+        import os
+        import stat
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as other:
+            exe = Path(work) / ("gh.exe" if os.name == "nt" else "gh")
+            exe.write_text("")
+            exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+            link = Path(other) / "bin"
+            try:
+                link.symlink_to(work, target_is_directory=True)
+            except OSError:
+                self.skipTest("can't make a folder link here")
+            old = os.environ["PATH"]
+            os.environ["PATH"] = str(link)
+            try:
+                self.assertIsNone(mh.find_gh(cwd=work))
+            finally:
+                os.environ["PATH"] = old
 
     def test_find_gh_skips_the_working_folder(self):
         import os

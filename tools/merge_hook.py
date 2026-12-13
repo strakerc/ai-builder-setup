@@ -15,10 +15,13 @@ it:
   cancelled, required or not, and names each one;
 - asks the person when it can't read the PR (no network, `gh` not signed in),
   can't tell which repository the merge is for (after a `cd`, or with GH_REPO
-  or GH_HOST set), or can't parse a command that mentions a merge.
+  or GH_HOST set), can't read the command's quoting, or sees a merge handed
+  to another shell (`bash -c`, `pwsh -c`).
 
-It reads options the way gh does (`--flag=false`, `-Rowner/repo`, the last
-one wins), and runs the gh it finds on PATH, never one in the working folder.
+It reads options the way gh does (`--flag=false`, `-Rowner/repo`, `-sd`,
+flags before `pr` or `merge`, the last one wins), keeps quoted text and
+comments apart from commands, and runs the gh it finds on PATH, never one
+in the working folder or linked to it.
 
 Anything else gets no answer from the hook, so Claude Code's usual
 permissions decide. It sees only the command Claude types: a script that runs
@@ -52,23 +55,38 @@ PR_MERGE_VALUES = {"-R": "repo", "--repo": "repo", "--match-head-commit": "pin",
                    "-t": "subject", "--subject": "subject", "-A": "author", "--author-email": "author"}
 PR_MERGE_BOOLS = {"--admin": "admin", "--disable-auto": "disable_auto", "-d": "delete_branch",
                   "--delete-branch": "delete_branch", "--auto": "auto", "-m": "merge", "--merge": "merge",
-                  "-r": "rebase", "--rebase": "rebase", "-s": "squash", "--squash": "squash"}
+                  "-r": "rebase", "--rebase": "rebase", "-s": "squash", "--squash": "squash",
+                  "-h": "help", "--help": "help"}
 # gh api options.
-API_VALUES = {"-X": "method", "--method": "method", "-f": "field", "--raw-field": "field",
+API_VALUES = {"-X": "method", "--method": "method", "-f": "raw_field", "--raw-field": "raw_field",
               "-F": "field", "--field": "field", "-H": "header", "--header": "header",
               "-q": "jq", "--jq": "jq", "-t": "template", "--template": "template",
               "--input": "input", "--hostname": "hostname", "--cache": "cache",
               "-p": "preview", "--preview": "preview"}
 API_BOOLS = {"-i": "include", "--include": "include", "--paginate": "paginate",
-             "--silent": "silent", "--slurp": "slurp", "--verbose": "verbose"}
+             "--silent": "silent", "--slurp": "slurp", "--verbose": "verbose",
+             "-h": "help", "--help": "help"}
+# Flags gh takes between `gh`, `pr` and `merge`.
+VERB_VALUES = {"-R": "repo", "--repo": "repo"}
 MERGE_PATH = re.compile(r"^/?repos/([^/]+)/([^/]+)/pulls/(\d+)/merge/?$")
+LOOSE_MERGE_PATH = re.compile(r"^/?repos/[^/]+/[^/]+/pulls/[^/]+/merge/?$")
 
 # Words that can come before the program in a simple command.
 PREFIX_WORDS = {"command", "builtin", "exec", "env", "sudo", "time", "nohup", "nice", "!", "{", "}",
                 "if", "then", "elif", "else", "do", "while", "until", "."}
-CD_WORDS = {"cd", "pushd", "popd", "chdir", "set-location", "sl", "push-location", "pop-location"}
+# A change of folder, including PowerShell's cd.. and cd\ shortcuts.
+CD_WORD = re.compile(r"^(cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)([./\\~].*)?$",
+                     re.I)
+# Programs that run a command given as text, which the hook can't see into.
+LAUNCHERS = {"bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd", "eval", "xargs",
+             "iex", "invoke-expression", "start-process", "bash.exe", "pwsh.exe", "powershell.exe",
+             "cmd.exe"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-TRUE_WORDS, FALSE_WORDS = {"", "true", "t", "1"}, {"false", "f", "0"}
+FALSE_WORDS = {"false", "f", "0"}
+OPERATORS = ";&|()"
+# Stand-ins for operator characters inside quotes, so the lexer keeps them as text.
+MASK = {c: chr(0xE000 + i) for i, c in enumerate(OPERATORS + "\n")}
+UNMASK = {v: k for k, v in MASK.items()}
 
 OK_CONCLUSIONS = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 OK_STATES = {"SUCCESS"}
@@ -76,33 +94,73 @@ OK_STATES = {"SUCCESS"}
 
 # ---------------------------------------------------------------- finding merges
 
+def _mask_quoted(text: str, powershell: bool) -> str:
+    """Hide operator characters and newlines inside quotes, and drop comments.
+
+    Raises ValueError on an unclosed quote.
+    """
+    out, quote, i, escape = [], None, 0, "`" if powershell else "\\"
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == escape and quote == '"' and i + 1 < len(text):
+                out += [c, MASK.get(text[i + 1], text[i + 1])]
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            out.append(MASK.get(c, c) if quote else c)
+        elif c == escape and i + 1 < len(text):
+            nxt = text[i + 1]
+            if nxt == "\n":                          # line continuation
+                out.append(" ")
+            elif powershell:                         # `x is a literal x
+                out.append(MASK.get(nxt, nxt))
+            else:
+                out += [c, MASK.get(nxt, nxt)]
+            i += 2
+            continue
+        elif c in "'\"":
+            quote = c
+            out.append(c)
+        elif c == "#" and (not out or out[-1] in " \t\n" + OPERATORS):
+            while i < len(text) and text[i] != "\n":   # a comment runs to the end of its line
+                i += 1
+            continue
+        else:
+            out.append(c)
+        i += 1
+    if quote:
+        raise ValueError("unclosed quote")
+    return "".join(out)
+
+
 def segments(command: str, powershell: bool = False) -> list[list[str]]:
     """Split a shell command into simple commands, each a list of words.
 
     Raises ValueError when the quoting can't be read.
     """
-    text = command.replace("\r", "")
+    text = _mask_quoted(command.replace("\r", ""), powershell)
     if powershell:
-        # PowerShell continues a line with a backtick and doesn't escape with
-        # backslashes, so keep those as path separators.
-        text = text.replace("`\n", " ").replace("\\", "/")
-    else:
-        text = text.replace("\\\n", " ")
+        text = text.replace("\\", "/")               # PowerShell paths, not escapes
     text = text.replace("\n", " ; ")
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()")
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=OPERATORS)
     lexer.whitespace_split = True
+    lexer.commenters = ""
+    if powershell:
+        lexer.escape = ""
     out, cur = [], []
     for tok in lexer:
-        if set(tok) <= set(";&|()"):
+        if set(tok) <= set(OPERATORS):
             if cur:
                 out.append(cur)
             cur = []
-        else:
-            word = tok.strip("`")                    # `gh pr merge` in bash backticks
-            if word.startswith("$") and word in ("$", "@"):
-                continue                             # the $ of $( ... )
-            if word:
-                cur.append(word)
+            continue
+        word = "".join(UNMASK.get(ch, ch) for ch in tok.strip("`"))
+        if word in ("$", "@"):
+            continue                                 # the $ of $( ... )
+        if word:
+            cur.append(word)
     if cur:
         out.append(cur)
     return out
@@ -130,72 +188,105 @@ def _is_gh(word: str) -> bool:
 
 
 def _bool(text: str) -> bool:
-    # gh (pflag) reads true/false and friends; anything else is an error there,
-    # so count it as set, the cautious reading.
+    # gh reads true/false and friends; anything else is an error there, so
+    # count it as set, the cautious reading.
     return text.lower() not in FALSE_WORDS
 
 
-def parse_options(args: list[str], values: dict, bools: dict) -> tuple[dict, list[str]]:
+def parse_options(args: list[str], values: dict, bools: dict,
+                  stop_at: int | None = None) -> tuple[dict, list[str], int]:
     """Read args the way gh does: --name value, --name=value, -Xvalue, -X=value,
-    --flag=false, and the last one wins. Returns (options, positional words)."""
-    opts: dict = {}
-    fields: list[str] = []
+    bundled short flags (-sd), --flag=false, and the last one wins.
+
+    Returns (options, positional words, index reached). With stop_at, stops
+    after that many positional words.
+    """
+    opts: dict = {"fields": []}
     positional: list[str] = []
     i = 0
     while i < len(args):
+        if stop_at is not None and len(positional) >= stop_at:
+            break
         a = args[i]
         i += 1
         if a == "--":
             positional += args[i:]
+            i = len(args)
             break
         if a.startswith("--"):
             name, eq, val = a.partition("=")
-        elif a.startswith("-") and len(a) > 1:
-            name, val = a[:2], a[2:]
-            eq = "=" if val else ""
-            if val.startswith("="):
-                val = val[1:]
-        else:
-            positional.append(a)
+            if name in values:
+                if not eq:
+                    val = args[i] if i < len(args) else ""
+                    i += 1
+                _set(opts, values[name], val)
+            elif name in bools:
+                opts[bools[name]] = _bool(val) if eq else True
             continue
-        if name in values:
-            if not eq:
-                val = args[i] if i < len(args) else ""
-                i += 1
-            key = values[name]
-            if key == "field":
-                fields.append(val)
-            else:
-                opts[key] = val
-        elif name in bools:
-            opts[bools[name]] = _bool(val) if eq else True
-        # an option we don't know: skip it
-    opts["fields"] = fields
-    return opts, positional
+        if a.startswith("-") and len(a) > 1:
+            j = 1
+            while j < len(a):                        # -sd, -Rowner/repo, -d=false
+                name, rest = "-" + a[j], a[j + 1:]
+                if name in values:
+                    val = rest[1:] if rest.startswith("=") else rest
+                    if not rest:
+                        val = args[i] if i < len(args) else ""
+                        i += 1
+                    _set(opts, values[name], val)
+                    break
+                if name in bools:
+                    if rest.startswith("="):
+                        opts[bools[name]] = _bool(rest[1:])
+                        break
+                    opts[bools[name]] = True
+                    j += 1
+                    continue
+                break                                # an option we don't know
+            continue
+        positional.append(a)
+    return opts, positional, i
 
 
-def parse_pr_merge(args: list[str]) -> dict:
-    opts, positional = parse_options(args, PR_MERGE_VALUES, PR_MERGE_BOOLS)
+def _set(opts: dict, key: str, val: str) -> None:
+    if key in ("field", "raw_field"):
+        opts["fields"].append((key, val))
+    else:
+        opts[key] = val
+
+
+def parse_pr_merge(args: list[str], repo: str | None = None) -> dict:
+    opts, positional, _ = parse_options(args, PR_MERGE_VALUES, PR_MERGE_BOOLS)
     return {"kind": "pr", "selector": positional[0] if positional else None,
-            "repo": opts.get("repo"), "pin": opts.get("pin"), "admin": opts.get("admin", False),
-            "disable_auto": opts.get("disable_auto", False),
+            "repo": opts.get("repo", repo), "pin": opts.get("pin"), "admin": opts.get("admin", False),
+            "disable_auto": opts.get("disable_auto", False), "help": opts.get("help", False),
             "delete_branch": opts.get("delete_branch", False)}
 
 
 def parse_api(args: list[str]) -> dict | None:
-    """A merge made through gh api, or None. An endpoint that names a PR merge
-    in a form this can't read comes back with "unclear" set."""
-    opts, positional = parse_options(args, API_VALUES, API_BOOLS)
+    """A merge made through gh api, or None. A PUT to a merge endpoint this can't
+    read fully (a variable for the PR number) comes back with "unclear" set."""
+    opts, positional, _ = parse_options(args, API_VALUES, API_BOOLS)
+    if opts.get("help"):
+        return None
     endpoint = positional[0] if positional else ""
     path = urlparse(endpoint).path if "://" in endpoint else endpoint.split("?", 1)[0].split("#", 1)[0]
-    m = MERGE_PATH.match(path)
-    if not m:
-        if re.search(r"pulls/[^/]+/merge", endpoint, re.I):
-            return {"kind": "api", "unclear": True, "selector": None}
+    if not LOOSE_MERGE_PATH.match(path):
         return None
-    method = (opts.get("method") or ("POST" if opts["fields"] or opts.get("input") else "GET")).upper()
+    has_input = "input" in opts
+    method = (opts.get("method") or ("POST" if opts["fields"] or has_input else "GET")).upper()
     if method != "PUT":
         return None                     # only PUT merges; GET reads whether it's merged
+    pin = None
+    for kind, f in opts["fields"]:
+        if f.startswith("sha="):
+            pin = f[4:]
+            if kind == "field" and pin.startswith("@"):
+                pin = "@file"           # -F sha=@file: read from a file the hook won't open
+    base = {"kind": "api", "pin": pin, "admin": False, "disable_auto": False, "help": False,
+            "delete_branch": False, "input": has_input}
+    m = MERGE_PATH.match(path)
+    if not m:
+        return {**base, "selector": None, "repo": None, "unclear": True}
     owner, repo, number = m.groups()
     host = opts.get("hostname") or (urlparse(endpoint).hostname if "://" in endpoint else None)
     if host == "api.github.com":
@@ -204,64 +295,80 @@ def parse_api(args: list[str]) -> dict | None:
         repo_arg = None                 # gh's {owner}/{repo} placeholders: gh reads them from cwd
     else:
         repo_arg = f"{host}/{owner}/{repo}" if host else f"{owner}/{repo}"
-    pin = None
-    for f in opts["fields"]:
-        if f.startswith("sha="):
-            pin = f[4:]
-    return {"kind": "api", "selector": number, "repo": repo_arg, "pin": pin, "admin": False,
-            "disable_auto": False, "delete_branch": False, "input": "input" in opts}
+    return {**base, "selector": number, "repo": repo_arg, "host": host}
 
 
-def find_merges(command: str, powershell: bool = False) -> list[dict]:
-    """Every PR merge in a command, parsed. Raises ValueError on quoting it can't read.
+def find_merges(command: str, powershell: bool = False) -> tuple[list[dict], bool]:
+    """Every PR merge in a command, parsed, and whether it hands text to another
+    shell. Raises ValueError on quoting it can't read.
 
-    A merge after a change of folder, or with GH_REPO or GH_HOST set, is marked
-    "moved": the hook can't be sure which repository it would look at.
+    A merge after a change of folder or with GH_REPO set is marked "moved", and
+    one with GH_HOST set "host_moved": the hook can't be sure which repository
+    or host it would look at.
     """
-    merges, moved = [], bool(re.search(r"\bGH_(REPO|HOST)\b", command))
+    merges, launches = [], False
+    moved = bool(re.search(r"\bGH_REPO\b", command))
+    host_moved = bool(re.search(r"\bGH_HOST\b", command))
     for seg in segments(command, powershell):
-        assigns, words = program(seg)
+        _assigns, words = program(seg)
         if not words:
             continue
-        if words[0].lower() in CD_WORDS:
+        first = words[0].lower()
+        if CD_WORD.match(first):
             moved = True
+            continue
+        if Path(first.replace("\\", "/")).name in LAUNCHERS:
+            launches = True
             continue
         if not _is_gh(words[0]):
             continue
-        rest = words[1:]
+        # gh [--repo X] pr [--repo X] merge ...
+        opts, verbs, used = parse_options(words[1:], VERB_VALUES, {}, stop_at=1)
+        rest = words[1 + used:]
         found = None
-        if rest[:2] == ["pr", "merge"]:
-            found = parse_pr_merge(rest[2:])
-        elif rest[:1] == ["api"]:
-            found = parse_api(rest[1:])
+        if verbs == ["pr"]:
+            opts2, verbs2, used2 = parse_options(rest, VERB_VALUES, {}, stop_at=1)
+            if verbs2 == ["merge"]:
+                found = parse_pr_merge(rest[used2:], repo=opts2.get("repo", opts.get("repo")))
+        elif verbs == ["api"]:
+            found = parse_api(rest)
         if found:
-            found["moved"] = moved
+            found["moved"], found["host_moved"] = moved, host_moved
             merges.append(found)
-    return merges
+    return merges, launches
 
 
 def looks_like_merge(command: str) -> bool:
-    """A rough text check, for commands the parser found no merge in."""
-    return bool(re.search(r"\bgh(\.exe)?['\"]?\s+pr\s+merge\b", command, re.I)
-                or re.search(r"\bgh(\.exe)?['\"]?\s+api\b.*pulls/\S+/merge", command, re.I))
+    """A rough text check, for commands the hook can't parse or can't see into."""
+    return bool(re.search(r"\bgh(\.exe)?['\"]?\s+(-\S+\s+)*pr\s+(-\S+\s+)*merge\b", command, re.I)
+                or re.search(r"\bgh(\.exe)?['\"]?\s+.*\bapi\b.*pulls/\S+/merge", command, re.I))
 
 
 # ---------------------------------------------------------------- reading the PR
 
+def _inside(path: str, folder: str) -> bool:
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:                  # different drives
+        return False
+
+
 def find_gh(cwd: str | None = None) -> str | None:
     """The installed gh, searched on PATH only. Unlike a bare "gh", this never
-    picks up a gh.exe sitting in the folder Claude is working in."""
-    here = {os.path.normcase(os.path.abspath(p)) for p in (os.getcwd(), cwd) if p}
-    names = ["gh"]
-    if os.name == "nt":
-        names = ["gh" + ext.lower() for ext in os.environ.get("PATHEXT", ".EXE").split(";") if ext]
+    picks up a gh.exe from the folder Claude is working in, even through a link."""
+    work = [os.path.normcase(os.path.realpath(p)) for p in (os.getcwd(), cwd) if p]
+    names = ["gh.exe"] if os.name == "nt" else ["gh"]
     for d in os.environ.get("PATH", "").split(os.pathsep):
-        if not d or not os.path.isabs(d) or os.path.normcase(os.path.abspath(d)) in here:
+        if not d or not os.path.isabs(d):
             continue
         for n in names:
             p = os.path.join(d, n)
-            if os.path.isfile(p) and os.access(p, os.X_OK):
-                return p
+            if not (os.path.isfile(p) and os.access(p, os.X_OK)):
+                continue
+            real = os.path.normcase(os.path.realpath(p))
+            if any(_inside(real, w) for w in work):
+                continue
+            return real
     return None
 
 
@@ -271,7 +378,7 @@ def run_gh(args: list[str], cwd: str | None, timeout: float = GH_TIMEOUT) -> str
         raise RuntimeError("ran out of time to ask GitHub")
     exe = find_gh(cwd)
     if not exe:
-        raise RuntimeError("couldn't find gh on PATH")
+        raise RuntimeError("couldn't find gh on PATH outside the working folder")
     try:
         r = subprocess.run([exe, *args], cwd=cwd or None, capture_output=True, text=True,
                            timeout=timeout, encoding="utf-8", errors="replace")
@@ -347,11 +454,8 @@ def bad_checks(rollup: list[dict]) -> list[str]:
 
 def judge(merge: dict, cwd: str | None, gh=run_gh) -> tuple[str, str] | None:
     """Return ("deny" | "ask", reason) for one merge, or None to let it through."""
-    if merge.get("disable_auto"):
-        return None                     # turning auto-merge off merges nothing
-    if merge.get("unclear"):
-        return "ask", ("This looks like a PR merge through gh api, in an endpoint form the merge hook "
-                       "can't read. Check the head, the base and every check before saying yes.")
+    if merge.get("disable_auto") or merge.get("help"):
+        return None                     # turning auto-merge off, or help, merges nothing
     what = f"PR {merge['selector']}" if merge["selector"] else "the PR for this branch"
     if merge["admin"]:
         return "deny", f"Merging {what} with --admin skips branch protection, which the rules never allow."
@@ -366,15 +470,22 @@ def judge(merge: dict, cwd: str | None, gh=run_gh) -> tuple[str, str] | None:
         how = "-f sha=<head sha>" if merge["kind"] == "api" else "--match-head-commit <head sha>"
         return "deny", (f"Merging {what} isn't pinned to the commit CI tested. Add {how}, "
                         "using the head commit whose checks you read.")
+    if merge.get("unclear"):
+        return "ask", ("This is a PR merge through gh api whose PR number the merge hook can't read. "
+                       "Check that PR's head, base and every check before saying yes.")
     pin = merge["pin"]
-    unresolved = any(ch in pin for ch in "$%`(")      # a variable the hook can't expand
+    # A variable or a file the hook can't expand.
+    unresolved = pin == "@file" or any(ch in pin for ch in "$%`(")
     if not unresolved and len(pin) < 7:
         return "deny", f"The pinned commit {pin!r} is too short to be sure. Use the full head sha."
     explicit = bool(merge["repo"]) or str(merge["selector"] or "").startswith(("http://", "https://"))
-    if merge.get("moved") and not explicit:
+    by_url = str(merge["selector"] or "").startswith(("http://", "https://"))
+    if (merge.get("moved") and not explicit) or (merge.get("host_moved") and not by_url
+                                                 and not merge.get("host")):
         return "ask", (f"Merging {what} after a change of folder, or with GH_REPO or GH_HOST set, so the "
                        "merge hook can't be sure which repository it would check. Name the repository "
-                       "with --repo, or check the head, the base and every check before saying yes.")
+                       "with --repo or a PR link, or check the head, the base and every check before "
+                       "saying yes.")
     try:
         pr = read_pr(merge, cwd, gh)
         what = f"PR #{pr.get('number', merge['selector'])}"
@@ -411,7 +522,7 @@ def decide(payload: dict, gh=run_gh) -> dict | None:
         return gh(args, cwd, timeout=min(GH_TIMEOUT, deadline - time.monotonic()))
 
     try:
-        merges = find_merges(command, powershell=payload.get("tool_name") == "PowerShell")
+        merges, launches = find_merges(command, powershell=payload.get("tool_name") == "PowerShell")
     except ValueError:
         if not looks_like_merge(command):
             return None
@@ -419,9 +530,9 @@ def decide(payload: dict, gh=run_gh) -> dict | None:
                             "Check the head, the base and every check before saying yes.")]
     else:
         verdicts = [v for v in (judge(m, payload.get("cwd"), gh_in_budget) for m in merges) if v]
-        if not merges and looks_like_merge(command):
-            verdicts = [("ask", "This command mentions a PR merge in a form the merge hook can't read. "
-                                "If it merges, check the head, the base and every check before saying yes.")]
+        if not merges and launches and looks_like_merge(command):
+            verdicts = [("ask", "This command hands a PR merge to another shell, where the merge hook "
+                                "can't see it. Check the head, the base and every check before saying yes.")]
     if not verdicts:
         return None
     decision = "deny" if any(d == "deny" for d, _ in verdicts) else "ask"
@@ -432,9 +543,12 @@ def decide(payload: dict, gh=run_gh) -> dict | None:
     }}
 
 
-def main(stdin=sys.stdin, stdout=sys.stdout) -> int:
+def main(stdin=None, stdout=sys.stdout) -> int:
+    # Claude Code sends UTF-8; read bytes so a Windows code page can't garble paths.
+    stdin = stdin or sys.stdin.buffer
     try:
-        payload = json.load(stdin)
+        raw = stdin.read()
+        payload = json.loads(raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw)
     except (json.JSONDecodeError, UnicodeDecodeError):
         return 0                       # not a payload we understand: no answer
     if not isinstance(payload, dict):

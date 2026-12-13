@@ -14,6 +14,7 @@ Run through the runner:  python machine_setup.py permissions [--dry-run]
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -151,15 +152,20 @@ def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[st
 
 
 def write(path: Path, settings: dict, out=print, expected: dict | None = None) -> bool:
-    """Back up settings.json if it exists, then write the new settings.
+    """Back up settings.json if it exists, then replace it with the new settings.
 
-    With expected (what the file held when the change was worked out), read it
-    again first and write nothing if it changed in the meantime, for example
-    in another window while the person was answering a question.
+    With expected (what the file held when the change was worked out), check
+    it again after the backup, just before the replace, and write nothing if it
+    changed in the meantime, for example in another window.
     """
-    if expected is not None and load(path) != expected:
-        out(f"{path} changed while you were answering, so nothing was written.")
+    def unchanged() -> bool:
+        if expected is None or load(path) == expected:
+            return True
+        out(f"{path} changed while this step was running, so nothing was written.")
         out("Run the step again to see the change against the file as it is now.")
+        return False
+
+    if not unchanged():
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
@@ -167,7 +173,12 @@ def write(path: Path, settings: dict, out=print, expected: dict | None = None) -
         bak = path.with_name(f"{path.name}.bak-{stamp}")
         shutil.copy2(path, bak)
         out(f"Backed up the old file to {bak}")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(settings, indent=2) + "\n")
+    if not unchanged():
+        tmp.unlink()
+        return False
+    os.replace(tmp, path)
     out(f"Wrote {path}. Start a new Claude session to pick it up.")
     return True
