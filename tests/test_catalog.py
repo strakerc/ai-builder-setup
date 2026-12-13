@@ -145,8 +145,10 @@ class ShellHistoryTests(unittest.TestCase):
         for os_name, shell in (("mac", "zsh"), ("windows", "powershell")):
             spec = atuin[os_name]
             self.assertTrue(spec["rerun_after"])
-            self.assertEqual(len(spec["after"]), 1)
+            self.assertEqual(len(spec["after"]), 2)
             self.assertIn(f"atuin setup --only --shell-history --shells {shell} --sync off", spec["after"][0])
+            # Then guard the init line atuin wrote, so the profile is quiet without atuin.
+            self.assertIn("tools/guard_shell_inits.py", spec["after"][1])
         self.assertIn("GetEnvironmentVariable('Path','User')", atuin["windows"]["after"][0])
 
     def test_atuin_windows_keeps_daemon_off(self):
