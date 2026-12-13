@@ -111,9 +111,10 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    it writes `~/.claude/settings.json`. It adds a hook that runs before each
    command Claude types. When the command merges a PR (`gh pr merge`, or
    `gh api` on a PR's merge endpoint), the hook blocks a merge that isn't
-   pinned to a commit, is behind its base or uses `--admin`. It asks the
-   person about any check that failed, is pending or was cancelled, and when
-   it can't reach GitHub. Other commands pass straight through:
+   pinned to a commit, is behind its base, or uses `--admin` or
+   `--delete-branch`. It asks the person about any check that failed, is
+   pending or was cancelled, and when it can't reach GitHub or can't tell
+   which repository the merge is for. Other commands pass straight through:
 
    ```powershell
    python machine_setup.py merge-hook

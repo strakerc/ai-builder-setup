@@ -120,7 +120,8 @@ where it differs. The checks before a merge are the ones never to skip.
   check whatever they answer, so there the way on is a fix or a wait. When the
   only pending check is a review bot such as CodeRabbit, say it may be
   rate-limited rather than failing.
-- Squash by default.
+- Squash by default, and merge without `--delete-branch`: the branch is cleaned
+  up after the merge, as below.
 - When several sessions work in one repo, one of them merges. The others hand
   it branches that are ready, and never merge or update a branch themselves.
 - After a merge, retarget any PRs stacked on this one before deleting the

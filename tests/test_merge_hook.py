@@ -7,7 +7,7 @@ from pathlib import Path
 from tools import merge_hook as mh
 
 HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
-CMD = "'/usr/bin/python3' '/x/tools/merge_hook.py'"
+CMD = "'/usr/bin/python3' '/x/tools/merge_hook.py' --from-ai-builder-setup"
 
 
 def quiet(*_a, **_k):
@@ -186,6 +186,60 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
 
 
+    def test_codex_parsing_cases(self):
+        cases = {
+            # (command, expected decision or None)
+            "printf '%s\\n' gh pr merge": "ask",                                   # not run, but mentions it
+            "(gh pr merge 7)": "deny",                                               # subshell
+            "x=$(gh pr merge 7)": "deny",
+            "GH_TOKEN=x gh pr merge 7": "deny",                                      # env prefix
+            "command gh pr merge 7": "deny",
+            f"gh pr merge 7 --match-head-commit {HEAD} --admin=true": "deny",
+            f"gh pr merge 7 --match-head-commit {HEAD} --admin=false": None,
+            f"gh pr merge 7 --disable-auto --disable-auto=false --match-head-commit {HEAD} -d": "deny",
+            f"gh pr merge 7 --match-head-commit {HEAD} --delete-branch": "deny",
+            f"gh api -XPUT repos/o/r/pulls/7/merge -fsha={HEAD}": None,
+            f"gh api -X PUT 'repos/o/r/pulls/7/merge?trace=1' -f sha={HEAD}": None,
+            f"gh api -X PUT https://api.github.com/repos/o/r/pulls/7/merge -f sha={HEAD}": None,
+            f"gh api -X PUT repos/o/r/pulls/7/merge -f sha={HEAD} --input body.json": "deny",
+            f"gh api -X PUT 'repos/o/r/pulls/{{n}}/merge' -f sha={HEAD}": "ask",
+            f"cd ../other && gh pr merge 7 --match-head-commit {HEAD}": "ask",
+            f"cd ../other && gh pr merge 7 -R o/r --match-head-commit {HEAD}": None,
+            f"GH_REPO=x/y gh pr merge 7 --match-head-commit {HEAD}": "ask",
+            "gh pr merge 7 --disable-auto": None,
+        }
+        for cmd, want in cases.items():
+            out = answer(cmd, fake_gh())
+            got = out and out["hookSpecificOutput"]["permissionDecision"]
+            self.assertEqual(got, want, cmd)
+
+    def test_attached_repo_is_looked_up(self):
+        gh = fake_gh()
+        answer(f"gh pr merge 7 -Rother/repo --match-head-commit {HEAD}", gh)
+        self.assertIn("other/repo", gh.calls[0])
+
+    def test_powershell_line_continuation(self):
+        out = mh.decide({"tool_name": "PowerShell", "tool_input": {"command": "gh pr merge 7 `\n --admin"}},
+                        gh=fake_gh())
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_find_gh_skips_the_working_folder(self):
+        import os
+        import stat
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as bin_dir:
+            for d in (work, bin_dir):
+                exe = Path(d) / ("gh.exe" if os.name == "nt" else "gh")
+                exe.write_text("")
+                exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+            old = os.environ["PATH"]
+            os.environ["PATH"] = os.pathsep.join([work, ".", bin_dir])
+            try:
+                found = mh.find_gh(cwd=work)
+            finally:
+                os.environ["PATH"] = old
+            self.assertEqual(Path(found).parent, Path(bin_dir))
+
+
 class MainTests(unittest.TestCase):
     def test_crash_on_a_merge_asks(self):
         out = io.StringIO()
@@ -244,17 +298,41 @@ class InstallTests(unittest.TestCase):
 
     def test_reinstall_leaves_neighbours_alone(self):
         theirs = {"type": "command", "command": "lint"}
-        settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [theirs, {"type": "command",
-                                               "command": "python /old/tools/merge_hook.py"}]}]}}
+        old = {"type": "command", "command": "python /old/tools/merge_hook.py --from-ai-builder-setup"}
+        settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [theirs, old]}]}}
         new, changed = mh.merge(settings, CMD)
         self.assertTrue(changed)
         self.assertEqual(new["hooks"]["PreToolUse"][0], {"matcher": "Bash", "hooks": [theirs]})
         self.assertEqual(new["hooks"]["PreToolUse"][1]["matcher"], "Bash|PowerShell")
 
+    def test_another_projects_merge_hook_is_kept(self):
+        other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "python /other/merge_hook.py"}]}
+        new, _ = mh.merge({"hooks": {"PreToolUse": [other]}}, CMD)
+        self.assertEqual(new["hooks"]["PreToolUse"][0], other)
+        self.assertEqual(len(new["hooks"]["PreToolUse"]), 2)
+
+    def test_stale_copy_beside_current_one_is_removed(self):
+        once, _ = mh.merge({}, CMD)
+        stale = {"matcher": "Bash", "hooks": [{"type": "command", "command": "py /y/merge_hook.py --from-ai-builder-setup"}]}
+        once["hooks"]["PreToolUse"].insert(0, stale)
+        new, changed = mh.merge(once, CMD)
+        self.assertTrue(changed)
+        self.assertEqual(len(new["hooks"]["PreToolUse"]), 1)
+
+    def test_settings_changed_while_asking_writes_nothing(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text("{}")
+
+        def answer_after_edit(_q):
+            self.path.write_text('{"model": "changed elsewhere"}')
+            return "y"
+        self.assertFalse(mh.apply(self.path, inp=answer_after_edit, out=quiet, command=CMD))
+        self.assertEqual(json.loads(self.path.read_text()), {"model": "changed elsewhere"})
+
     def test_command_uses_forward_slashes(self):
         cmd = mh.hook_command("C:\\Python313\\python.exe", repo=Path("C:/Users/me/Code/setup"), windows=True)
         self.assertNotIn("\\", cmd)
-        self.assertTrue(cmd.endswith("tools/merge_hook.py"))
+        self.assertTrue(cmd.endswith("tools/merge_hook.py --from-ai-builder-setup"))
 
     def test_apply_asks_and_no_writes_nothing(self):
         mh.apply(self.path, inp=lambda _q: "n", out=quiet, command=CMD)

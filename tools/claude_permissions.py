@@ -150,8 +150,17 @@ def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[st
     return added
 
 
-def write(path: Path, settings: dict, out=print) -> None:
-    """Back up settings.json if it exists, then write the new settings."""
+def write(path: Path, settings: dict, out=print, expected: dict | None = None) -> bool:
+    """Back up settings.json if it exists, then write the new settings.
+
+    With expected (what the file held when the change was worked out), read it
+    again first and write nothing if it changed in the meantime, for example
+    in another window while the person was answering a question.
+    """
+    if expected is not None and load(path) != expected:
+        out(f"{path} changed while you were answering, so nothing was written.")
+        out("Run the step again to see the change against the file as it is now.")
+        return False
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -161,3 +170,4 @@ def write(path: Path, settings: dict, out=print) -> None:
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(settings, indent=2) + "\n")
     out(f"Wrote {path}. Start a new Claude session to pick it up.")
+    return True

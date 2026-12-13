@@ -32,9 +32,9 @@ def hook_command(python: str | None = None, repo: Path = REPO, windows: bool | N
     # the paths. shlex.quote single-quotes each path, so $, backticks and
     # spaces stay literal in Git Bash and zsh alike.
     windows = (os.name == "nt") if windows is None else windows
-    py, script = str(python or sys.executable), str(repo / "machine_setup.py")
+    py, script = str(python or sys.executable), (repo / "machine_setup.py").as_posix()
     if windows:
-        py, script = py.replace("\\", "/"), script.replace("\\", "/")
+        py = py.replace("\\", "/")
     return f"{shlex.quote(py)} {shlex.quote(script)} update --notify"
 
 
@@ -79,5 +79,4 @@ def apply(path: Path | None = None, dry_run: bool = False, yes: bool = False,
     if not yes and not ask_yes_no("Add it?", inp, out):
         out("  Left settings.json as it was.")
         return False
-    claude_permissions.write(path, new, out)
-    return True
+    return claude_permissions.write(path, new, out, expected=settings)
