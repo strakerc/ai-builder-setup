@@ -189,7 +189,7 @@ class DecideTests(unittest.TestCase):
     def test_codex_parsing_cases(self):
         cases = {
             # (command, expected decision or None)
-            "printf '%s\\n' gh pr merge": None,                                    # only printed
+            "printf '%s\\n' gh pr merge": "ask",                                   # mentions a merge: ask
             "(gh pr merge 7)": "deny",                                               # subshell
             "x=$(gh pr merge 7)": "deny",
             "GH_TOKEN=x gh pr merge 7": "deny",                                      # env prefix
@@ -228,7 +228,7 @@ class DecideTests(unittest.TestCase):
             f"gh api --hostname ghe.example.com -X PUT repos/o/r/pulls/7/merge -f sha={HEAD}": None,
             f"cd..; gh pr merge 7 --match-head-commit {HEAD}": "ask",                # PowerShell shortcut
             "gh api repos/o/r/pulls/7/merge": None,                                  # a GET: read-only
-            "echo 'gh pr merge 7'": None,
+            "echo 'gh pr merge 7'": "ask",
             "gh pr merge --help": None,
             "gh pr merge 7 --help=false": "deny",
             f"gh api -X PUT repos/o/r/pulls/7/merge -F sha=@head.txt": "ask",       # pin in a file
@@ -240,6 +240,27 @@ class DecideTests(unittest.TestCase):
                 def gh(args, cwd, timeout=None, _inner=fake_gh()):
                     return _inner(args, cwd).replace("https://github.com/", "https://ghe.example.com/")
             out = answer(cmd, gh)
+            got = out and out["hookSpecificOutput"]["permissionDecision"]
+            self.assertEqual(got, want, cmd)
+
+    def test_codex_round_three_cases(self):
+        view = "gh pr view 42 --json headRefOid --jq .headRefOid"
+        cases = {
+            f"gh pr merge 42 --squash --match-head-commit $({view})": "ask",       # pin from a substitution
+            'result="$(gh pr merge 42 --squash)"': "ask",                            # quoted substitution
+            "x=$(gh pr merge 42 --squash)": "deny",
+            'gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/42/merge" --input body.json': "deny",
+            'gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/42/merge"': "deny",
+            "cat <<'EOF'\ngh pr merge 42\nEOF": "ask",                              # here-document: ask, not deny
+            "gh pr merge 42 --squash --body '' --match-head-commit \"$sha\"": "ask",   # empty body kept
+            "gh pr --help merge": None,
+            "gh --help pr merge": None,
+            "gh --help pr merge --help=false": "deny",
+            "bash -c 'gh pr --repo owner/repo merge 42'": "ask",
+            "bash -c 'gh api repos/owner/repo/pulls/42/merge'": None,                # a GET
+        }
+        for cmd, want in cases.items():
+            out = answer(cmd, fake_gh(head=HEAD))
             got = out and out["hookSpecificOutput"]["permissionDecision"]
             self.assertEqual(got, want, cmd)
 

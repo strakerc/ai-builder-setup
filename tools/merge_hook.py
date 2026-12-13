@@ -68,8 +68,9 @@ API_BOOLS = {"-i": "include", "--include": "include", "--paginate": "paginate",
              "-h": "help", "--help": "help"}
 # Flags gh takes between `gh`, `pr` and `merge`.
 VERB_VALUES = {"-R": "repo", "--repo": "repo"}
+VERB_BOOLS = {"-h": "help", "--help": "help"}
 MERGE_PATH = re.compile(r"^/?repos/([^/]+)/([^/]+)/pulls/(\d+)/merge/?$")
-LOOSE_MERGE_PATH = re.compile(r"^/?repos/[^/]+/[^/]+/pulls/[^/]+/merge/?$")
+LOOSE_MERGE_PATH = re.compile(r"^/?repos/.+/pulls/[^/]+/merge/?$")   # also repos/$GITHUB_REPOSITORY/...
 
 # Words that can come before the program in a simple command.
 PREFIX_WORDS = {"command", "builtin", "exec", "env", "sudo", "time", "nohup", "nice", "!", "{", "}",
@@ -149,20 +150,34 @@ def segments(command: str, powershell: bool = False) -> list[list[str]]:
     lexer.commenters = ""
     if powershell:
         lexer.escape = ""
-    out, cur = [], []
+    out, cur, stack = [], [], []
     for tok in lexer:
-        if set(tok) <= set(OPERATORS):
-            if cur:
-                out.append(cur)
-            cur = []
+        if tok and set(tok) <= set(OPERATORS):
+            for ch in tok:
+                if ch == "(":
+                    # $( ... ) stands in the outer command as one word the hook
+                    # can't resolve; its body is a command of its own.
+                    if cur and cur[-1].endswith("$"):
+                        cur[-1] = cur[-1][:-1] + "$(...)"
+                    elif cur:
+                        out.append(cur)
+                        cur = []
+                    stack.append(cur)
+                    cur = []
+                elif ch == ")":
+                    if cur:
+                        out.append(cur)
+                    cur = stack.pop() if stack else []
+                else:
+                    if cur:
+                        out.append(cur)
+                    cur = []
+                    stack = [[] for _ in stack]      # a separator ends the outer words too
             continue
-        word = "".join(UNMASK.get(ch, ch) for ch in tok.strip("`"))
-        if word in ("$", "@"):
-            continue                                 # the $ of $( ... )
-        if word:
-            cur.append(word)
-    if cur:
-        out.append(cur)
+        cur.append("".join(UNMASK.get(ch, ch) for ch in tok.strip("`")))   # '' stays a word
+    for c in [cur, *stack]:
+        if c:
+            out.append(c)
     return out
 
 
@@ -258,7 +273,7 @@ def parse_pr_merge(args: list[str], repo: str | None = None) -> dict:
     opts, positional, _ = parse_options(args, PR_MERGE_VALUES, PR_MERGE_BOOLS)
     return {"kind": "pr", "selector": positional[0] if positional else None,
             "repo": opts.get("repo", repo), "pin": opts.get("pin"), "admin": opts.get("admin", False),
-            "disable_auto": opts.get("disable_auto", False), "help": opts.get("help", False),
+            "disable_auto": opts.get("disable_auto", False), "help": opts.get("help"),
             "delete_branch": opts.get("delete_branch", False)}
 
 
@@ -323,13 +338,15 @@ def find_merges(command: str, powershell: bool = False) -> tuple[list[dict], boo
         if not _is_gh(words[0]):
             continue
         # gh [--repo X] pr [--repo X] merge ...
-        opts, verbs, used = parse_options(words[1:], VERB_VALUES, {}, stop_at=1)
+        opts, verbs, used = parse_options(words[1:], VERB_VALUES, VERB_BOOLS, stop_at=1)
         rest = words[1 + used:]
         found = None
         if verbs == ["pr"]:
-            opts2, verbs2, used2 = parse_options(rest, VERB_VALUES, {}, stop_at=1)
+            opts2, verbs2, used2 = parse_options(rest, VERB_VALUES, VERB_BOOLS, stop_at=1)
             if verbs2 == ["merge"]:
                 found = parse_pr_merge(rest[used2:], repo=opts2.get("repo", opts.get("repo")))
+                if found["help"] is None and (opts.get("help") or opts2.get("help")):
+                    found["help"] = True        # gh --help pr merge, gh pr --help merge
         elif verbs == ["api"]:
             found = parse_api(rest)
         if found:
@@ -339,9 +356,11 @@ def find_merges(command: str, powershell: bool = False) -> tuple[list[dict], boo
 
 
 def looks_like_merge(command: str) -> bool:
-    """A rough text check, for commands the hook can't parse or can't see into."""
-    return bool(re.search(r"\bgh(\.exe)?['\"]?\s+(-\S+\s+)*pr\s+(-\S+\s+)*merge\b", command, re.I)
-                or re.search(r"\bgh(\.exe)?['\"]?\s+.*\bapi\b.*pulls/\S+/merge", command, re.I))
+    """A rough text check: does the command mention a PR merge anywhere?"""
+    if re.search(r"\bgh(\.exe)?\b[^\n;|&]*\bpr\b[^\n;|&]*\bmerge\b", command, re.I):
+        return True
+    return bool(re.search(r"\bgh(\.exe)?\b[^\n;|&]*\bapi\b[^\n;|&]*pulls/\S+/merge", command, re.I)
+                and re.search(r"(-X\s*|--method[=\s]\s*)['\"]?put\b", command, re.I))
 
 
 # ---------------------------------------------------------------- reading the PR
@@ -530,9 +549,14 @@ def decide(payload: dict, gh=run_gh) -> dict | None:
                             "Check the head, the base and every check before saying yes.")]
     else:
         verdicts = [v for v in (judge(m, payload.get("cwd"), gh_in_budget) for m in merges) if v]
-        if not merges and launches and looks_like_merge(command):
-            verdicts = [("ask", "This command hands a PR merge to another shell, where the merge hook "
-                                "can't see it. Check the head, the base and every check before saying yes.")]
+        # When in doubt, ask: a merge the parser didn't find, one handed to
+        # another shell, or text in a here-document that may only be data.
+        if looks_like_merge(command) and (not merges or launches):
+            verdicts.append(("ask", "This command mentions a PR merge the merge hook can't fully read "
+                                    "(inside quotes, a here-document or another shell). If it merges, "
+                                    "check the head, the base and every check before saying yes."))
+        if "<<" in command:
+            verdicts = [("ask", r) for _, r in verdicts]
     if not verdicts:
         return None
     decision = "deny" if any(d == "deny" for d, _ in verdicts) else "ask"
