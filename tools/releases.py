@@ -27,6 +27,7 @@ VERSION_FILE = REPO / "version.txt"
 CHANGELOG = "CHANGELOG.md"
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 NOTIFY_EVERY = 24 * 60 * 60   # seconds between network checks from the hook
+NOTIFY_FETCH_TIMEOUT = 10     # seconds; keeps a session start from hanging
 
 
 def parse(v: str) -> tuple[int, int, int] | None:
@@ -84,8 +85,8 @@ def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProces
         return None
 
 
-def fetch_tags(repo: Path = REPO) -> bool:
-    r = git(repo, "fetch", "--quiet", "--tags", "origin", timeout=30)
+def fetch_tags(repo: Path = REPO, timeout: int = 30) -> bool:
+    r = git(repo, "fetch", "--quiet", "--tags", "origin", timeout=timeout)
     return bool(r and r.returncode == 0)
 
 
@@ -134,21 +135,27 @@ def current_branch(repo: Path = REPO) -> str:
 # ---------------------------------------------------------------- commands
 
 def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None,
-           out=print) -> int:
+           out=print, dry_run: bool = False, fetch=None) -> int:
     """Print one line when a newer release is out. Quiet otherwise; never fails.
 
-    Fetches from GitHub at most once a day, so it's cheap enough for a
-    session-start hook.
+    Tries GitHub at most once a day, whether or not the try works, so an
+    offline machine doesn't wait on a fetch at every session start. A dry run
+    fetches nothing and writes no state; it reports from the tags already here.
     """
+    fetch = fetch or (lambda r: fetch_tags(r, timeout=NOTIFY_FETCH_TIMEOUT))
     now = time.time() if now is None else now
     state = load_state(home)
-    if now - float(state.get("last_check", 0)) >= NOTIFY_EVERY:
-        if fetch_tags(repo):
-            state["last_check"] = now
-            try:
-                save_state(state, home)
-            except OSError:
-                pass
+    try:
+        last = float(state.get("last_check", 0))
+    except (TypeError, ValueError):
+        last = 0.0
+    if not dry_run and now - last >= NOTIFY_EVERY:
+        state["last_check"] = now   # record the attempt first, even if the fetch fails
+        try:
+            save_state(state, home)
+        except OSError:
+            pass
+        fetch(repo)
     have, latest = local_version(repo), latest_tag(repo)
     if have and latest and latest > have:
         out(f"Straker's AI builder setup {fmt(latest)} is out (this machine has {fmt(have)}). "

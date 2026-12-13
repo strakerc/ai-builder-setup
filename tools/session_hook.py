@@ -16,6 +16,8 @@ Run through the runner:  python machine_setup.py hook [--dry-run] [--yes]
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import shutil
 import sys
 import time
@@ -27,11 +29,15 @@ REPO = Path(__file__).resolve().parent.parent
 MARKS = ("machine_setup.py", "update --notify")   # both appear in our hook's command
 
 
-def hook_command(python: str | None = None, repo: Path = REPO) -> str:
-    # Forward slashes work in Git Bash (Claude Code's shell on Windows) and zsh.
-    py = Path(python or sys.executable).as_posix()
-    script = (repo / "machine_setup.py").as_posix()
-    return f'"{py}" "{script}" update --notify'
+def hook_command(python: str | None = None, repo: Path = REPO, windows: bool | None = None) -> str:
+    # On Windows, forward slashes so Git Bash (Claude Code's shell there) reads
+    # the paths. shlex.quote single-quotes each path, so $, backticks and
+    # spaces stay literal in Git Bash and zsh alike.
+    windows = (os.name == "nt") if windows is None else windows
+    py, script = str(python or sys.executable), str(repo / "machine_setup.py")
+    if windows:
+        py, script = py.replace("\\", "/"), script.replace("\\", "/")
+    return f"{shlex.quote(py)} {shlex.quote(script)} update --notify"
 
 
 def merge(settings: dict, command: str) -> tuple[dict, bool]:

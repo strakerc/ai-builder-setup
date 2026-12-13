@@ -92,6 +92,20 @@ class RepoTests(unittest.TestCase):
         rel.notify(self.repo, self.home, now=1e9 + 60, out=quiet)
         self.assertEqual(rel.load_state(self.home)["last_check"], 1e9)
 
+    def test_notify_failed_fetch_still_waits_a_day(self):
+        calls = []
+        fail = lambda r: calls.append(r) or False
+        rel.notify(self.repo, self.home, now=1e9, out=quiet, fetch=fail)
+        rel.notify(self.repo, self.home, now=1e9 + 60, out=quiet, fetch=fail)
+        self.assertEqual(len(calls), 1)
+
+    def test_notify_dry_run_fetches_and_writes_nothing(self):
+        calls = []
+        rel.notify(self.repo, self.home, now=1e9, out=quiet, dry_run=True,
+                   fetch=lambda r: calls.append(r) or True)
+        self.assertEqual(calls, [])
+        self.assertFalse(rel.state_path(self.home).exists())
+
     def test_notify_quiet_when_current(self):
         git(self.repo, "pull", "-q", "--ff-only")
         lines = []

@@ -103,6 +103,14 @@ class InstallTests(unittest.TestCase):
         for t in self.targets:
             self.assertFalse(t.exists())
 
+    def test_all_current_only_after_every_file_written(self):
+        self.assertFalse(ir.all_current(self.targets, RULES))
+        answers = iter(["y", "n"])
+        ir.install(self.targets, RULES, inp=lambda _q: next(answers), out=quiet)
+        self.assertFalse(ir.all_current(self.targets, RULES))
+        ir.install(self.targets, RULES, yes=True, out=quiet)
+        self.assertTrue(ir.all_current(self.targets, RULES))
+
     def test_repo_rules_file_exists(self):
         self.assertIn("Working rules", ir.RULES_FILE.read_text(encoding="utf-8"))
 

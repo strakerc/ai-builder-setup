@@ -33,9 +33,20 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(moved["hooks"]["SessionStart"][0]["hooks"][0]["command"], other)
 
     def test_command_uses_forward_slashes(self):
-        cmd = sh.hook_command("C:\\Python313\\python.exe")
-        self.assertNotIn("\\", cmd.split('" "')[1])
+        cmd = sh.hook_command("C:\\Python313\\python.exe", repo=Path("C:/Users/me/Code/setup"), windows=True)
+        self.assertNotIn("\\", cmd)
         self.assertTrue(cmd.endswith("update --notify"))
+
+    def test_command_keeps_shell_characters_literal(self):
+        import shlex
+        import subprocess
+        odd = Path("/tmp/$(echo EXPANDED) `x` dir")
+        cmd = sh.hook_command("/opt/py $HOME/python3", repo=odd, windows=False)
+        self.assertEqual(shlex.split(cmd)[:2], ["/opt/py $HOME/python3", (odd / "machine_setup.py").as_posix()])
+        out = subprocess.run(["sh", "-c", "printf '%s\\n' " + cmd.rsplit(" update", 1)[0]],
+                             capture_output=True, text=True).stdout
+        self.assertNotIn("EXPANDED\n", out.replace("$(echo EXPANDED)", ""))
+        self.assertIn("$(echo EXPANDED)", out)
 
 
 class ApplyTests(unittest.TestCase):

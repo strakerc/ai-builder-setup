@@ -115,6 +115,18 @@ def ask_yes_no(question: str, inp=input, out=print) -> bool:
         out("  Please answer y or n.")
 
 
+def all_current(targets: list[Path] | None = None, rules: str | None = None) -> bool:
+    """True when every target already holds exactly these rules."""
+    targets = targets or default_targets()
+    if rules is None:
+        rules = RULES_FILE.read_text(encoding="utf-8")
+    for path in targets:
+        old = read_text(path)
+        if old is None or merge(old, rules) != old:
+            return False
+    return True
+
+
 def install(targets: list[Path] | None = None, rules: str | None = None,
             dry_run: bool = False, yes: bool = False, inp=input, out=print) -> list[Path]:
     """Install the rules. Returns the paths that changed (or would change).

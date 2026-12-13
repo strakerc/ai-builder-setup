@@ -130,13 +130,14 @@ what that is; never assume a layout.
 
 Stacks:
 
-- Merge a stack from the bottom up. `gh stack merge` merges every PR up to
-  the one you pick, all or nothing, and still obeys branch protection.
-  Without gh-stack, merge the bottom PR, retarget the next one to the default
-  branch, and bring it up to date before merging it.
-- After a lower PR merges, run `gh stack sync`. It rebases what's left and
-  pushes each branch with a lease. The rebase makes new head commits, so wait
-  for CI on each remaining PR again.
+- Merge a stack from the bottom up, one PR at a time, each pinned to the head
+  CI tested (`gh pr merge <pr> --squash --match-head-commit <sha>`). Don't use
+  `gh stack merge` for this: it can't pin heads, so it could merge a commit
+  pushed after the checks.
+- After a lower PR merges, run `gh stack sync` (or, without gh-stack,
+  retarget the next PR to the default branch and bring it up to date). That
+  makes new head commits, so wait for CI on the next PR again before merging
+  it.
 - Each PR merges into the default branch on its own. Never merge an upper
   branch into a lower one to land them together.
 
@@ -144,11 +145,13 @@ Checks:
 
 - A green check counts only for the head commit you're about to merge.
 - When a check fails, read the failing job's log first. If the log shows a
-  flake (the runner, the network, a timeout), rerun the failed jobs once
-  (`gh run rerun <run-id> --failed`) without asking, and say you did.
-  This is the one write that needs no yes first. If it
-  fails again, stop and report. Never rerun the same failure twice without a
-  change.
+  flake (the runner, the network, a timeout) in a job that only checks
+  (build, tests, lint), rerun the failed jobs once
+  (`gh run rerun <run-id> --failed`) without asking, and say you did. This
+  is the one write that needs no yes first. A job that deploys, publishes,
+  releases or migrates can repeat its side effects when rerun, so ask before
+  rerunning it. If a rerun fails again, stop and report. Never rerun the same
+  failure twice without a change.
 - Never skip, disable or loosen a test or a required check to get green, and
   never merge with an admin bypass.
 - Wait for pending checks with `gh pr checks --watch` or
@@ -171,9 +174,12 @@ Following a deploy:
   on a push to the default branch, a tag or a release, and the repo's README
   or CLAUDE.md. If nothing deploys on merge, say so: the merge is not a
   deploy.
-- When the person asks to deploy a PR, read it as a request to merge it, and
-  say so. A deploy by hand, or a later environment the merge doesn't start,
-  is a separate ask.
+- When the person asks to deploy a PR, first find out how this repo deploys
+  it. If merging to the default branch is how it deploys, say that's how you
+  read the ask and merge. If the repo deploys PRs another way (a preview, a
+  staging deploy, a manual release), use that, and ask before merging. A
+  deploy by hand, or a later environment the merge doesn't start, is a
+  separate ask.
 - After the merge, find every run for the merge commit
   (`gh run list --commit <sha>`) and follow each one to the end. If the repo
   uses GitHub deployments, check that commit's deployment status too.

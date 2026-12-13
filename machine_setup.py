@@ -570,7 +570,8 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
 def rules_step(dry_run: bool = False, yes: bool = False) -> None:
     """Install the rules (showing the change and asking first) and record the version."""
     install_rules.install(dry_run=dry_run, yes=yes)
-    if not dry_run:
+    # Record the version only when every file now holds these rules (none declined).
+    if not dry_run and install_rules.all_current():
         try:
             releases.record_rules_installed()
         except OSError:
@@ -604,7 +605,7 @@ def main(argv: list[str] | None = None) -> int:
     command = args.command or "check"
 
     if command == "update" and getattr(args, "notify", False):
-        return releases.notify()
+        return releases.notify(dry_run=args.dry_run)
     if command == "rules":
         rules_step(dry_run=args.dry_run, yes=getattr(args, "yes", False))
         return 0
@@ -648,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
         report(shown, os_name, Probe(os_name))
         print("")
         print("Nothing was changed. Run `fix` to install what's missing.")
-        releases.notify()
+        releases.notify(dry_run=args.dry_run)
         return 0
     fix(items, os_name, args, choices=load_choices())
     return 0
