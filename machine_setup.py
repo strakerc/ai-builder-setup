@@ -12,6 +12,9 @@ needs Python 3.12+.
   python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets, shell or history
   python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md
   python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
+  python machine_setup.py update          show what's new since this version, ask, then update
+  python machine_setup.py hook            add a Claude Code session-start check for new releases
+                                          (run it yourself)
 
 --dry-run (before or after the subcommand) prints what would happen and
 changes nothing. On a Mac use python3.
@@ -40,7 +43,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
-from tools import claude_permissions, install_rules, terminal_default  # noqa: E402
+from tools import claude_permissions, install_rules, releases, session_hook, terminal_default  # noqa: E402
 
 CATALOG = REPO / "catalog.toml"
 TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
@@ -564,6 +567,16 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
 
 # ---------------------------------------------------------------- main
 
+def rules_step(dry_run: bool = False, yes: bool = False) -> None:
+    """Install the rules (showing the change and asking first) and record the version."""
+    install_rules.install(dry_run=dry_run, yes=yes)
+    if not dry_run:
+        try:
+            releases.record_rules_installed()
+        except OSError:
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
@@ -577,21 +590,38 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--step", choices=list(STEPS), help="run only this step")
     f.add_argument("--tools", action="store_true", help=argparse.SUPPRESS)     # old flag: every step runs now
     f.add_argument("--optional", action="store_true", help=argparse.SUPPRESS)  # old flag: every step runs now
-    sub.add_parser("rules", parents=[common], help="install shared/rules.md for Claude Code and Codex")
+    r = sub.add_parser("rules", parents=[common], help="install shared/rules.md for Claude Code and Codex")
+    r.add_argument("--yes", action="store_true", help="write without asking (after a --dry-run was approved)")
     sub.add_parser("permissions", parents=[common], help="add Claude Code permission rules (run it yourself)")
+    u = sub.add_parser("update", parents=[common], help="show what's new, ask, then update this checkout")
+    u.add_argument("--notify", action="store_true", help="only print one line if a newer release is out")
+    h = sub.add_parser("hook", parents=[common],
+                       help="add a Claude Code session-start check for new releases (run it yourself)")
+    h.add_argument("--yes", action="store_true", help="write without asking")
     sub.add_parser("validate", parents=[common], help="check catalog.toml for mistakes")
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     command = args.command or "check"
 
+    if command == "update" and getattr(args, "notify", False):
+        return releases.notify()
     if command == "rules":
-        install_rules.install(dry_run=args.dry_run)
+        rules_step(dry_run=args.dry_run, yes=getattr(args, "yes", False))
+        return 0
+    if command == "update":
+        return releases.update(dry_run=args.dry_run, install_rules=rules_step)
+    if command in ("permissions", "hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
+        print(f"Refusing to write the {command} step from inside Claude Code: Claude doesn't change its own")
+        print("settings. Run this yourself in your own terminal (--dry-run is fine from Claude).")
+        return 2
+    if command == "hook":
+        try:
+            session_hook.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
+        except ValueError as e:
+            print(e)
+            return 1
         return 0
     if command == "permissions":
-        if os.environ.get("CLAUDECODE") and not args.dry_run:
-            print("Refusing to write permissions from inside Claude Code: Claude doesn't change its own")
-            print("permissions. Run this yourself in your own terminal (--dry-run is fine from Claude).")
-            return 2
         try:
             claude_permissions.apply(dry_run=args.dry_run)
         except ValueError as e:
@@ -618,6 +648,7 @@ def main(argv: list[str] | None = None) -> int:
         report(shown, os_name, Probe(os_name))
         print("")
         print("Nothing was changed. Run `fix` to install what's missing.")
+        releases.notify()
         return 0
     fix(items, os_name, args, choices=load_choices())
     return 0

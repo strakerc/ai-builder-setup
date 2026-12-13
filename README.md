@@ -13,9 +13,16 @@ and a few files both of them use:
 | [`catalog.toml`](catalog.toml) | Everything the runner checks and installs, with how to detect and install it on each OS |
 | [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
 | [`LESSONS.md`](LESSONS.md) | Things that cost time once |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release (see [Staying up to date](#staying-up-to-date)) |
 | [`tests/`](tests/) | Unit tests: `python -m unittest discover -s tests -t .` |
 
-Run every command from the repo's root folder unless a step says otherwise.
+Get the repo first, then run every command from its root folder unless a
+step says otherwise:
+
+```bash
+git clone https://github.com/strakerc/straker-ai-builder-setup
+cd straker-ai-builder-setup
+```
 
 ## Step 0: Detect the OS
 
@@ -73,7 +80,8 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 3. **Install the working rules** for Claude Code and Codex
    ([`shared/rules.md`](shared/rules.md)) into `~/.claude/CLAUDE.md` and
    `~/.codex/AGENTS.md`, between marker lines, keeping anything else in
-   those files:
+   those files. It shows the change to each file and asks y/n before
+   writing it, because every repo on the machine reads these files:
 
    ```powershell
    python machine_setup.py rules
@@ -88,7 +96,38 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    python machine_setup.py permissions
    ```
 
+5. **Optional: hear about new releases when a Claude session starts.**
+   Ask first; skip it if the person doesn't want it. **The person runs
+   this, not Claude**, because it writes `~/.claude/settings.json`. It adds
+   a session-start hook that prints one line when a newer release is out
+   (checking GitHub at most once a day) and nothing otherwise:
+
+   ```powershell
+   python machine_setup.py hook
+   ```
+
 Every step takes `--dry-run`, and every step is safe to run again.
+
+## Staying up to date
+
+This setup is released with version numbers. Each release has a section in
+[`CHANGELOG.md`](CHANGELOG.md), and [the releases page](https://github.com/strakerc/straker-ai-builder-setup/releases)
+lists them. You'll hear about a new one three ways: `check` ends with a line
+about it, the session-start hook (step 5) tells Claude, or you can look
+yourself:
+
+```powershell
+python machine_setup.py update
+```
+
+`update` shows what changed since your version and asks before it moves
+this checkout to the new release. Then it runs the rules step, which shows
+any change to the working rules and asks again. Run `check` afterwards for
+any new tools. `update --dry-run` shows the notes and changes nothing.
+
+Releases are made by [release-please](https://github.com/googleapis/release-please):
+each merge to `main` with a Conventional Commit message (`feat: ...`,
+`fix: ...`) updates a release PR, and merging that PR tags the release.
 
 ## If Claude is running this setup
 
@@ -114,7 +153,10 @@ These apply on both operating systems. Each guide adds its own details.
   step (a code to paste, an Authorize button). Do the GitHub login and the Git
   identity step during onboarding, not later when a push fails.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
-  apps to install rather than answering a script's prompts yourself. Claude
-  doesn't change its own Claude Code permissions, even when asked:
-  `python machine_setup.py permissions` is the user's step (Step 4 above),
-  and the runner refuses to write it from inside Claude Code.
+  apps to install rather than answering a script's prompts yourself. For the
+  rules step, run `python machine_setup.py rules --dry-run`, show the user
+  the change, and run `rules --yes` only after they say yes. Claude
+  doesn't change its own Claude Code settings, even when asked:
+  `python machine_setup.py permissions` and `hook` are the user's steps
+  (Steps 4 and 5 above), and the runner refuses to write them from inside
+  Claude Code.

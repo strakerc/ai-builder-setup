@@ -1,0 +1,25 @@
+# Opens and updates a release PR from the Conventional Commits on main.
+# Merging that PR bumps version.txt, adds a CHANGELOG.md section and tags vX.Y.Z,
+# which is what `python machine_setup.py update` looks for.
+#
+# Needs: Settings > Actions > General > "Allow GitHub Actions to create and
+# approve pull requests".
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

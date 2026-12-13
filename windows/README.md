@@ -654,13 +654,14 @@ Claude Code and Codex instructions:
 
 ```powershell
 python machine_setup.py rules --dry-run   # show the change
-python machine_setup.py rules             # write it
+python machine_setup.py rules             # show it again, ask y/n, then write it
 ```
 
 They land between `<!-- machine-setup:rules:start -->` and `end` markers in
 `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`. Anything else in those files
 is kept, the files are backed up first, and running it again only refreshes
-the marked block.
+the marked block. When Claude runs this step, it shows you the `--dry-run`
+output in chat and writes with `rules --yes` only after you say yes.
 
 ---
 

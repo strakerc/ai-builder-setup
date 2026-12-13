@@ -60,7 +60,7 @@ class InstallTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_creates_missing_files(self):
-        ir.install(self.targets, RULES, out=quiet)
+        ir.install(self.targets, RULES, yes=True, out=quiet)
         for t in self.targets:
             self.assertIn("- one", t.read_text(encoding="utf-8"))
 
@@ -68,7 +68,7 @@ class InstallTests(unittest.TestCase):
         claude = self.targets[0]
         claude.parent.mkdir(parents=True)
         claude.write_bytes(b"keep me\r\n")
-        changed = ir.install(self.targets, RULES, out=quiet)
+        changed = ir.install(self.targets, RULES, yes=True, out=quiet)
         self.assertIn(claude, changed)
         backups = list(claude.parent.glob("CLAUDE.md.bak-*"))
         self.assertEqual(len(backups), 1)
@@ -76,7 +76,7 @@ class InstallTests(unittest.TestCase):
         data = claude.read_bytes()
         self.assertTrue(data.startswith(b"keep me\r\n"))
         self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
-        self.assertEqual(ir.install(self.targets, RULES, out=quiet), [])
+        self.assertEqual(ir.install(self.targets, RULES, yes=True, out=quiet), [])
         self.assertEqual(len(list(claude.parent.glob("CLAUDE.md.bak-*"))), 1)
 
     def test_dry_run_writes_nothing(self):
@@ -86,6 +86,22 @@ class InstallTests(unittest.TestCase):
         for t in self.targets:
             self.assertFalse(t.exists())
         self.assertTrue(any(l.startswith("  +") for l in lines))
+
+    def test_asks_before_writing_and_no_leaves_file(self):
+        answers = iter(["n", "y"])
+        lines = []
+        changed = ir.install(self.targets, RULES, inp=lambda _q: next(answers), out=lines.append)
+        self.assertFalse(self.targets[0].exists())
+        self.assertTrue(self.targets[1].exists())
+        self.assertEqual(changed, [self.targets[1]])
+        self.assertTrue(any(l.startswith("  +") for l in lines))  # the diff came first
+
+    def test_no_input_means_no(self):
+        def eof(_q):
+            raise EOFError
+        self.assertEqual(ir.install(self.targets, RULES, inp=eof, out=quiet), [])
+        for t in self.targets:
+            self.assertFalse(t.exists())
 
     def test_repo_rules_file_exists(self):
         self.assertIn("Working rules", ir.RULES_FILE.read_text(encoding="utf-8"))
