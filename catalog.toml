@@ -456,12 +456,12 @@ id = "mattpocock-skills"
 name = "Matt Pocock's skills (Claude Code plugin)"
 tier = "core"
 blurb = "Engineering skills for Claude Code: TDD, diagnosing bugs, code review."
-note = "github.com/mattpocock/skills. A copy synced from claude.ai shows as mattpocock-skills@synced and counts."
+note = "github.com/mattpocock/skills, from Anthropic's official marketplace. If your claude.ai account syncs it, the desktop app loads it without anything on disk, so check can show it missing; installing it as well gives every skill twice."
 [item.mac]
-run = ["claude plugin install skills-for-real-engineers@anthropic-plugin-directory"]
+run = ["claude plugin marketplace add anthropics/claude-plugins-official", "claude plugin install mattpocock-skills@claude-plugins-official"]
 detect_plugin = ["mattpocock-skills", "skills-for-real-engineers"]
 [item.windows]
-run = ["claude plugin install skills-for-real-engineers@anthropic-plugin-directory"]
+run = ["claude plugin marketplace add anthropics/claude-plugins-official", "claude plugin install mattpocock-skills@claude-plugins-official"]
 detect_plugin = ["mattpocock-skills", "skills-for-real-engineers"]
 
 [[item]]
@@ -489,8 +489,8 @@ cask = "claude"
 detect_path = ["/Applications/Claude.app"]
 [item.windows]
 winget = "Anthropic.Claude"
-detect_appx = ["AnthropicPBC.Claude"]
-detect_path = ["%LOCALAPPDATA%\\AnthropicClaude\\claude.exe"]
+detect_appx = ["Claude", "AnthropicPBC.Claude"]
+detect_path = ["%LOCALAPPDATA%\\AnthropicClaude\\claude.exe", "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\claude-desktop.exe"]
 detect_uninstall = ["Claude"]
 
 [[item]]
@@ -558,9 +558,7 @@ detect_path = ["/Applications/OpenCode.app"]
 [item.windows]
 winget = "Anomaly.OpenCode.Desktop"
 detect_uninstall = ["OpenCode"]
-detect_path = ["%LOCALAPPDATA%\\Programs\\OpenCode\\OpenCode.exe"]
-verified = false
-note = "Detection path and uninstall name are best guesses until it's installed once on Windows."
+detect_path = ["%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe", "%LOCALAPPDATA%\\Programs\\OpenCode\\OpenCode.exe"]
 
 [[item]]
 id = "zed"
@@ -586,9 +584,9 @@ note = "Orca sets up its own Claude Code / Codex / OpenCode hooks and status fro
 [item.mac]
 cask = "stablyai/orca/orca"
 detect_path = ["/Applications/Orca.app"]
-sub_skills = ["computer-use", "orchestration"]
+sub_skills = ["orca-computer-use", "orchestration"]
 after = [
-  "npx skills add https://github.com/stablyai/orca --skill computer-use --global -y",
+  "npx skills add https://github.com/stablyai/orca --skill orca-computer-use --global -y",
   "npx skills add https://github.com/stablyai/orca --skill orchestration --global -y",
 ]
 manual = "computer-use (beta) needs Accessibility and Screen Recording for Orca in System Settings > Privacy & Security. Turn orchestration on in Orca Settings > Experimental."
@@ -597,9 +595,9 @@ winget = "StablyAI.Orca"
 note = "Fallback download: https://github.com/stablyai/orca/releases/latest/download/orca-windows-setup.exe"
 detect_path = ["%LOCALAPPDATA%\\Programs\\Orca\\Orca.exe", "%LOCALAPPDATA%\\Programs\\orca\\Orca.exe"]
 detect_uninstall = ["Orca"]
-sub_skills = ["computer-use", "orchestration"]
+sub_skills = ["orca-computer-use", "orchestration"]
 after = [
-  "npx.cmd skills add https://github.com/stablyai/orca --skill computer-use --global -y",
+  "npx.cmd skills add https://github.com/stablyai/orca --skill orca-computer-use --global -y",
   "npx.cmd skills add https://github.com/stablyai/orca --skill orchestration --global -y",
 ]
 manual = "computer-use (beta) needs Orca to be allowed to control the PC when Windows asks. Turn orchestration on in Orca Settings > Experimental."
@@ -659,6 +657,7 @@ cask = "bitwarden"
 detect_path = ["/Applications/Bitwarden.app"]
 [item.windows]
 winget = "Bitwarden.Bitwarden"
+detect_appx = ["8bitSolutionsLLC.bitwardendesktop"]
 detect_path = ["%LOCALAPPDATA%\\Programs\\Bitwarden\\Bitwarden.exe"]
 detect_uninstall = ["Bitwarden"]
 

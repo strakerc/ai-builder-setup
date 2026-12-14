@@ -270,6 +270,12 @@ class Result:
     detail: str = ""
 
 
+def uninstall_match(name: str, installed: set[str]) -> bool:
+    """An exact DisplayName, or one with a version after it ("OpenCode 2.5.1")."""
+    return any(d == name or (d.startswith(name + " ") and d[len(name) + 1:][:1].isdigit())
+               for d in installed)
+
+
 def detect(spec: dict, probe: Probe) -> Result:
     if spec.get("status") == "n/a":
         return Result("n/a")
@@ -283,7 +289,7 @@ def detect(spec: dict, probe: Probe) -> Result:
     if not found and any(probe.appx(n) for n in spec.get("detect_appx", [])):
         found = True
     if not found and spec.get("detect_uninstall"):
-        found = bool(set(spec["detect_uninstall"]) & probe.uninstall_names())
+        found = any(uninstall_match(n, probe.uninstall_names()) for n in spec["detect_uninstall"])
     if not found and spec.get("detect_plugin"):
         found = probe.plugin_enabled(spec["detect_plugin"])
     if not found and spec.get("detect_skill"):
