@@ -32,10 +32,11 @@ These apply in every repo unless the repo's own instructions say otherwise.
   `type(scope): summary`. Keep a PR title to 70 characters. Use one scope for
   the area the change touches, or leave the scope out. A repo with its own
   convention keeps it.
-- A PR description has four sections, all required:
-  - **What problem are we trying to solve?** Why the change is needed, and
-    what a reviewer should know first.
-  - **What was the solution?** What changed and why it was done this way.
+- A PR description has four sections, all required. A repo's own PR
+  template wins.
+  - **Problem Statement:** Why the change is needed, and what a reviewer
+    should know first.
+  - **Solution:** What changed and why it was done this way.
   - **What was done to validate this change?** In four parts:
     - **Automated:** the commands that ran and their results. Name anything
       that couldn't run rather than leaving it out.
@@ -44,7 +45,8 @@ These apply in every repo unless the repo's own instructions say otherwise.
     - **How to try it:** numbered steps a reviewer can follow.
     - **Reviews:** which local reviews ran and what they changed.
 
-    Add labelled before and after screenshots for anything visible.
+    For a UI or other visible change, upload labelled before and after
+    screenshots to the PR.
   - **Additional information:** links, related PRs, migrations, anything left
     for later.
 - Show the person the exact title and body before opening the PR, and open it
