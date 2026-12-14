@@ -23,7 +23,8 @@ Fill in every section. Delete these comments before opening the PR.
 
 <!--
 Required for any UI or other visible change; delete this section otherwise.
-Upload the images to the PR (drag them into this box) and label each one.
+Upload the images with `gh pr create --attach <file>` (or `gh pr edit
+--attach`) and label each one. See "Screenshots and video" in shared/rules.md.
 -->
 
 | Before | After |

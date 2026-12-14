@@ -45,12 +45,40 @@ These apply in every repo unless the repo's own instructions say otherwise.
     - **How to try it:** numbered steps a reviewer can follow.
     - **Reviews:** which local reviews ran and what they changed.
 
-    For a UI or other visible change, upload labelled before and after
-    screenshots to the PR.
+    For a UI or other visible change, add labelled before and after
+    screenshots, or a short video for a flow or motion (see "Screenshots and
+    video" below).
   - **Additional information:** links, related PRs, migrations, anything left
     for later.
 - Show the person the exact title and body before opening the PR, and open it
   only after a yes.
+- Screenshots and video:
+  - Take the before shot from a separate worktree on the base branch, not from
+    this branch. Use test or seeded data, never real people's names, photos or
+    data.
+  - GitHub doesn't show alt text, so label each image where it renders: a line
+    starting **Before (`main`):** or **After (this branch):** that names the
+    screen, or a table with Before and After columns for several screens.
+  - Upload them with `gh` itself. Reference each file in the body, such as
+    `![Login page](./after.png)`, and pass the file with `--attach`:
+    `gh pr create --body-file body.md --attach ./before.png --attach ./after.png`
+    for a new PR, or `gh pr edit <n> --body-file body.md --attach ./after.png`
+    for an open one. `gh` uploads each file and rewrites its reference to point
+    at the upload. Paths in the body are relative to the body file's folder.
+  - The same `--attach` works on `gh pr comment`, `gh pr review`, and on
+    issues with `gh issue create`, `gh issue edit` and `gh issue comment`.
+  - `--attach` needs gh 2.99 or newer and takes images and video only. It
+    works on github.com and GitHub Enterprise Cloud. On an older gh, upgrade it
+    (`brew upgrade gh` on a Mac, `winget upgrade GitHub.cli` on Windows). On
+    GitHub Enterprise Server, attach the files in the web UI instead.
+  - `--body-file` replaces the whole description. Before editing an open PR,
+    save its body (`gh pr view <n> --json body --jq .body`) and keep an
+    untouched copy. Read it again just before the edit, and if a bot or a
+    person changed it in between, show the difference rather than overwriting
+    it.
+  - Show the person the files and the new body before uploading. An upload is
+    reachable by its link, so on a public repo anyone can see it.
+  - Don't commit screenshots or push them to a side branch.
 - Pass free text (a title, a body, a comment, a commit message) through a
   file, with `--body-file` or `-F`. Write the file with a quoted heredoc
   (`<<'END'`) in bash or zsh, or a single-quoted here-string (`@'` ... `'@`)
