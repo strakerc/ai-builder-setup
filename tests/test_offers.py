@@ -35,7 +35,12 @@ class OfferTests(unittest.TestCase):
                         "option": [{"id": "bitwarden", "name": "Bitwarden", "blurb": "Free."}]},
         }
 
+        self.ran = []
+        self._run_command = ms.run_command
+        ms.run_command = lambda cmd, os_name: self.ran.append(cmd) or 0   # never start a real shell
+
     def tearDown(self):
+        ms.run_command = self._run_command
         self.tmp.cleanup()
 
     def offered(self):
@@ -96,6 +101,33 @@ class OfferTests(unittest.TestCase):
         ids, _ = self.offered()
         self.assertNotIn("secrets", ids)
         self.assertNotIn("bitwarden", ids)
+
+    def test_input_running_out_is_not_saved_as_a_no(self):
+        answers = iter(["n"])
+
+        def inp(_q):
+            try:
+                return next(answers)
+            except StopIteration:
+                raise EOFError
+        ms.offer_step(self.items, "mac", self.choices, inp=inp, out=quiet, home=self.home, probe=ms.Probe("mac"))
+        self.assertEqual(sorted(declines.load(self.home)), ["jq"])
+
+    def test_too_old_is_offered_despite_a_no(self):
+        self.run_fix(["n"])
+        (self.installed / "jq").write_text("")
+        self.items[0]["mac"].update(version_cmd="echo 1.0", min_version="2.0")
+        ids, _ = self.offered()
+        self.assertIn("jq", ids)
+
+    def test_half_installed_option_is_offered_to_finish(self):
+        self.items.append({"id": "bw-cli", "name": "Bw-Cli", "tier": "secrets", "choice": "bitwarden",
+                           "blurb": "CLI.", "mac": {"detect_path": [str(self.installed / "bw-cli")], "run": ["true"]}})
+        (self.installed / "bitwarden").write_text("")
+        ids, _ = self.offered()
+        self.assertIn("bw-cli", ids)
+        (self.installed / "bw-cli").write_text("")
+        self.assertNotIn("bw-cli", self.offered()[0])
 
     # ------------------------------------------------------------ judging the machine
 

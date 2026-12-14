@@ -3,18 +3,24 @@
 The rules go between two marker lines, so everything else in the file is left
 alone and running it again only replaces what's between the markers:
 
-    <!-- machine-setup:rules:start v1.4.0 sha256:<hash of the rules> -->
+    <!-- machine-setup:rules:start -->
+    <!-- machine-setup:rules:version v1.4.0 sha256:<hash of the rules> -->
     ...rules...
     <!-- machine-setup:rules:end -->
 
-The start marker says which release the rules came from and holds a hash of
-them, so the file itself says what it has, whatever state.json says:
-- other rules from an older version (or an old marker with no version) are
-  offered the new rules; the same rules from an older release count as
-  current, since most releases don't change them;
-- the same version with a different hash was edited by hand: the step says
-  so, shows the difference and asks;
-- a newer version (from a newer clone) is left alone.
+The version line says which release the rules came from and holds a hash of
+them, so the file itself says what it has, whatever state.json says. It's a
+line of its own so the start marker stays the same as before: a clone from
+before the version line still finds the block and replaces it, rather than
+adding a second one.
+- newer rules (from a newer clone) are left alone;
+- rules edited by hand since they were written: the step says so, shows the
+  difference and asks;
+- other rules from an older version, or with no version line, are offered
+  the new rules; the same rules from an older release count as current,
+  since most releases don't change them.
+Markers count only at the start of a line, so a marker quoted in the middle
+of a line (in backticks, say) is never taken for the block.
 
 Targets: ~/.claude/CLAUDE.md (Claude Code) and ~/.codex/AGENTS.md (Codex).
 A missing file is created. An existing file is backed up next to itself
@@ -43,9 +49,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-START = "<!-- machine-setup:rules:start"   # the start marker begins with this
+START = "<!-- machine-setup:rules:start -->"
 END = "<!-- machine-setup:rules:end -->"
-START_LINE = re.compile(r"<!-- machine-setup:rules:start(?: v(\d+)\.(\d+)\.(\d+))?(?: sha256:([0-9a-f]{64}))? -->")
+VERSION_PREFIX = "<!-- machine-setup:rules:version"
+START_RE = re.compile(r"^<!-- machine-setup:rules:start -->[ \t]*\r?$", re.M)
+END_RE = re.compile(r"^<!-- machine-setup:rules:end -->[ \t]*\r?$", re.M)
+VERSION_RE = re.compile(r"<!-- machine-setup:rules:version v(\d+)\.(\d+)\.(\d+) sha256:([0-9a-f]{64}) -->[ \t]*\r?\n?")
 
 REPO = Path(__file__).resolve().parent.parent
 RULES_FILE = REPO / "shared" / "rules.md"
@@ -77,13 +86,13 @@ def body_hash(rules: str) -> str:
     return hashlib.sha256(body_of(rules).encode("utf-8")).hexdigest()
 
 
-def start_line(rules: str, version: tuple[int, int, int] | None) -> str:
-    v = " v{}.{}.{}".format(*version) if version else ""
-    return f"{START}{v} sha256:{body_hash(rules)} -->"
+def version_line(rules: str, version: tuple[int, int, int] | None) -> str:
+    v = "v{}.{}.{}".format(*(version or (0, 0, 0)))
+    return f"{VERSION_PREFIX} {v} sha256:{body_hash(rules)} -->"
 
 
 def build_block(rules: str, newline: str, version: tuple[int, int, int] | None = None) -> str:
-    block = "\n".join([start_line(rules, version), body_of(rules), END])
+    block = "\n".join([START, version_line(rules, version), body_of(rules), END])
     return block.replace("\n", newline)
 
 
@@ -91,40 +100,46 @@ def build_block(rules: str, newline: str, version: tuple[int, int, int] | None =
 class Block:
     start: int                               # where the start marker begins
     end: int                                 # just after the end marker
-    version: tuple[int, int, int] | None     # None: an old marker with no version
-    hash: str | None                         # the hash the marker holds
-    body: str                                # what's between the markers, LF line endings
+    version: tuple[int, int, int] | None     # None: no version line (written before there was one)
+    hash: str | None                         # the hash the version line holds
+    body: str                                # the rules between the markers, LF line endings
+
+    def edited(self) -> bool:
+        return self.hash is not None and hashlib.sha256(self.body.encode("utf-8")).hexdigest() != self.hash
 
 
 def find_block(existing: str) -> Block | None:
-    """The rules block in a file, or None. Raises ValueError if only one marker is there."""
-    m = START_LINE.search(existing)
-    start = m.start() if m else existing.find(START)
-    end = existing.find(END, start + 1) if start != -1 else existing.find(END)
-    if m and end != -1:
-        version = (int(m[1]), int(m[2]), int(m[3])) if m[1] else None
-        body = existing[m.end():end].replace("\r\n", "\n").strip("\n")
-        return Block(start, end + len(END), version, m[4], body)
-    if start != -1 or end != -1:
-        raise ValueError("found only one of the machine-setup rules markers; fix the file by hand")
-    return None
+    """The rules block in a file, or None. Raises ValueError when the markers
+    don't pair up: one without the other, or more than one block."""
+    starts, ends = list(START_RE.finditer(existing)), list(END_RE.finditer(existing))
+    if not starts and not ends:
+        return None
+    if len(starts) != 1 or len(ends) != 1 or ends[0].start() < starts[0].end():
+        raise ValueError("the machine-setup rules markers don't pair up (one is missing, or there's more "
+                         "than one block); fix the file by hand")
+    inner_start, inner_end = starts[0].end(), ends[0].start()
+    inner = existing[inner_start:inner_end].lstrip("\r\n")
+    m = VERSION_RE.match(inner)
+    version = (int(m[1]), int(m[2]), int(m[3])) if m else None
+    body = (inner[m.end():] if m else inner).replace("\r\n", "\n").strip("\n")
+    return Block(starts[0].start(), ends[0].start() + len(END), version, m[4] if m else None, body)
 
 
 def block_state(existing: str | None, rules: str, version: tuple[int, int, int] | None) -> str:
-    """missing, current, older, edited (by hand since it was written) or newer."""
+    """missing, current, unversioned (the same rules, no version line yet),
+    older, edited (by hand since it was written) or newer."""
     block = find_block(existing) if existing is not None else None
     if block is None:
         return "missing"
-    if block.hash is not None and hashlib.sha256(block.body.encode("utf-8")).hexdigest() != block.hash:
+    if block.version is not None and version is not None and block.version > version:
+        return "newer"   # checked first, so an older clone never replaces newer rules
+    if block.edited() and (block.version == version or version is None):
         return "edited"
-    if block.version is None or version is None:
-        return "current" if block.version == version and block.body == body_of(rules) else "older"
-    if block.version > version:
-        return "newer"
-    # Same rules from an earlier release count as current: most releases don't
-    # touch the rules, and rewriting only the marker would ask a yes for nothing.
-    # Other rules at the same version come from a checkout between releases.
-    return "current" if block.body == body_of(rules) else "older"
+    if block.body == body_of(rules) and not block.edited():
+        # Same rules from an earlier release count as current: most releases don't
+        # touch the rules, and rewriting only the version line would ask a yes for nothing.
+        return "current" if block.version is not None else "unversioned"
+    return "older"   # edited at an older release counts here too: the new rules still apply
 
 
 def merge(existing: str | None, rules: str, version: tuple[int, int, int] | None = None) -> str:
@@ -226,7 +241,9 @@ def install(targets: list[Path] | None = None, rules: str | None = None,
             out(f"[ok] {path} has newer rules (v{'.'.join(map(str, have))}) than this checkout; left as is.")
             continue
         new = merge(old, rules, version)
-        if state == "edited":
+        if state == "unversioned":
+            out(f"{path}: the rules are current; this adds the line that records their version.")
+        elif state != "missing" and find_block(old).edited():
             out(f"{path}: the rules block was edited by hand since it was written. Writing would")
             out("replace those edits with this checkout's rules:")
         show_diff(path, old, new, out)

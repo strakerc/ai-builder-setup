@@ -202,17 +202,19 @@ python machine_setup.py update
 before, and a yes there clears the no. A no is remembered only on the
 machine where you said it, in `~/.ai-builder-setup/state.json`.
 
-The working rules' start marker carries the release it came from and a hash
-of the rules, such as `<!-- machine-setup:rules:start v1.4.0 sha256:... -->`.
+The line after the working rules' start marker records the release they
+came from and a hash of them, such as
+`<!-- machine-setup:rules:version v1.4.0 sha256:... -->`.
 The rules step uses it to tell older rules (offers the new ones; the same
 rules from an earlier release count as up to date), rules
 edited by hand (says so, shows the difference and asks) and newer rules from
-a newer clone (leaves them alone). An old marker with no version counts as
-older, so it's rewritten after your next yes.
+a newer clone (leaves them alone). A block with no version line counts as
+older, unless the rules already match, in which case the next rules step
+only offers to add the version line.
 
-**Coming from 1.4.0 or older?** Those releases' `update` doesn't have the
-list in step 3, so after updating once, run
-`python machine_setup.py update --status` to see what's left. From then on
+**Coming from 1.4.0 or older?** Those releases' `update` stops after step 2,
+so once it has updated, run `python machine_setup.py update` again: on the
+latest release it goes straight to steps 3 and 4. From then on
 the session-start hook also says when anything here is older than the
 checkout, such as rules that releases before 1.3.1 didn't refresh.
 

@@ -72,7 +72,7 @@ class RepoTests(unittest.TestCase):
 
         self.offers = []
         self._run_new_offers = rel.run_new_offers
-        rel.run_new_offers = lambda repo, out=print, run=None, list_only=False: self.offers.append(list_only) or 0
+        rel.run_new_offers = lambda repo, out=print, run=None, list_only=False, dry_run=False: self.offers.append(list_only) or 0
 
     def tearDown(self):
         rel.run_new_offers = self._run_new_offers

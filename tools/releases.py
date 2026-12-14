@@ -62,7 +62,7 @@ def state_path(home: Path | None = None) -> Path:
 
 def load_state(home: Path | None = None) -> dict:
     try:
-        data = json.loads(state_path(home).read_text(encoding="utf-8"))
+        data = json.loads(state_path(home).read_text(encoding="utf-8-sig"))   # -sig: PowerShell 5.1 adds a BOM
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -222,11 +222,13 @@ def run_new_status(repo: Path = REPO, out=print, run=subprocess.run) -> int:
         return 1
 
 
-def run_new_offers(repo: Path = REPO, out=print, run=subprocess.run, list_only: bool = False) -> int:
+def run_new_offers(repo: Path = REPO, out=print, run=subprocess.run, list_only: bool = False,
+                   dry_run: bool = False) -> int:
     """Offer missing tools, using the catalog and code just pulled."""
     try:
         return run([sys.executable, str(repo / "machine_setup.py"), "update", "--offer",
-                    *(["--list"] if list_only else [])], cwd=str(repo)).returncode
+                    *(["--list"] if list_only else []), *(["--dry-run"] if dry_run else [])],
+                   cwd=str(repo)).returncode
     except OSError as e:
         out(f"Couldn't offer new tools ({e}). Run: {machine_status.PY} machine_setup.py check")
         return 1
@@ -286,7 +288,7 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
         out("")
         status_code = status(repo, home, out) if show_status is None else show_status()
         out("")
-        offer_code = (offer or (lambda: run_new_offers(repo, out, list_only=yes)))()
+        offer_code = (offer or (lambda: run_new_offers(repo, out, list_only=yes, dry_run=dry_run)))()
         return 1 if (status_code or offer_code) else 0
     target = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{fmt(latest)}^{{commit}}")
     if not target or target.returncode != 0:

@@ -518,6 +518,7 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
     answers: a no is a decline `update` respects, a yes clears one."""
     choices = choices or {}
     decided: dict[str, dict | None] = {}
+    inp, answered = answers_only(inp, decided)
     probe = Probe(os_name)
     statuses = report(items, os_name, probe, out)
     if args.dry_run:
@@ -586,13 +587,34 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
                 install_picked(it, os_name, statuses, probe, args.dry_run, out)
 
     if not args.dry_run:
-        declines.record(decided, home)
+        declines.record(answered(), home)
     out("")
     out("Dry run finished. Nothing was installed." if args.dry_run
         else "Done. Open a new terminal before using anything that was just installed.")
 
 
 # ---------------------------------------------------------------- update's offers
+
+def answers_only(inp, decided: dict):
+    """Wrap a prompt so input running out (stdin closed, Ctrl+D) isn't saved as a no.
+
+    The prompts treat end of input like a skip. Returns the wrapped prompt and
+    a function giving the answers recorded before input ran out."""
+    cut: list[int] = []
+
+    def wrapped(question: str) -> str:
+        try:
+            return inp(question)
+        except EOFError:
+            if not cut:
+                cut.append(len(decided))
+            raise
+
+    def answered() -> dict:
+        items = list(decided.items())
+        return dict(items[:cut[0]] if cut else items)
+    return wrapped, answered
+
 
 def offers(items: list[dict], os_name: str, choices: dict[str, dict], probe: Probe,
            declined: dict[str, str]) -> tuple[list[tuple[str, list[dict]]], list[str]]:
@@ -606,8 +628,11 @@ def offers(items: list[dict], os_name: str, choices: dict[str, dict], probe: Pro
             continue
         if tier in PICK_ONE:
             choice = choices.get(tier, {"title": tier})
-            if any(detect(it[os_name], probe).status == "ok" for it in group):
-                continue   # one of the options is in place
+            by_option: dict[str, list[dict]] = {}
+            for it in group:
+                by_option.setdefault(it.get("choice", ""), []).append(it)
+            if any(all(detect(it[os_name], probe).status == "ok" for it in parts) for parts in by_option.values()):
+                continue   # one option is fully in place (half of one is offered, to finish it)
             if declines.is_declined(tier, choice, declined):
                 skipped.append(choice.get("title", tier))
                 continue
@@ -615,9 +640,11 @@ def offers(items: list[dict], os_name: str, choices: dict[str, dict], probe: Pro
             continue
         missing = []
         for it in group:
-            if detect(it[os_name], probe).status not in ("missing", "old"):
+            st = detect(it[os_name], probe).status
+            if st not in ("missing", "old"):
                 continue
-            if declines.is_declined(it["id"], it, declined):
+            # A no was to installing it; one that's too old is offered whatever was said.
+            if st == "missing" and declines.is_declined(it["id"], it, declined):
                 skipped.append(it["name"])
             else:
                 missing.append(it)
@@ -650,6 +677,7 @@ def offer_step(items: list[dict], os_name: str, choices: dict[str, dict], dry_ru
         out("New tools you haven't said yes or no to. Each can be skipped, and a no is remembered.")
         statuses = {it["id"]: detect(it[os_name], probe) for _t, g in offered for it in g}
         decided: dict[str, dict | None] = {}
+        inp, answered = answers_only(inp, decided)
         for tier, group in offered:
             choice = choices.get(tier, {"title": tier, "why": ""})
             if tier == "core":
@@ -680,7 +708,7 @@ def offer_step(items: list[dict], os_name: str, choices: dict[str, dict], dry_ru
                     decided[it["id"]] = None if it in picked else it
                 for it in picked:
                     install_picked(it, os_name, statuses, probe, False, out)
-        declines.record(decided, home)
+        declines.record(answered(), home)
     if skipped:
         out(f"Not offered, because you said no before: {', '.join(skipped)}. "
             f"`fix` offers them again.")
