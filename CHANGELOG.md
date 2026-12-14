@@ -5,6 +5,13 @@ release-please from the Conventional Commit messages on main; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.4.0](https://github.com/strakerc/ai-builder-setup/compare/v1.3.2...v1.4.0) (2026-12-14)
+
+
+### Features
+
+* **rules:** upload PR screenshots and video with gh --attach ([#23](https://github.com/strakerc/ai-builder-setup/issues/23)) ([9487e30](https://github.com/strakerc/ai-builder-setup/commit/9487e3074b59cf90d89da887983916039f23fa39))
+
 ## [1.3.2](https://github.com/strakerc/ai-builder-setup/compare/v1.3.1...v1.3.2) (2026-12-14)
 
 
