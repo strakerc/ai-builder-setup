@@ -56,6 +56,14 @@ STEPS = {"core": "core", "tools": "coding-tool", "extras": "optional", "paid": "
          "secrets": "secrets", "shell": "default-shell", "history": "shell-history"}
 PICK_ONE = ("secrets", "default-shell", "shell-history")   # tiers where `fix` asks for one option (or none)
 WINGET_FLAGS = "--exact --accept-package-agreements --accept-source-agreements"
+# What a catalog `requires` entry needs, and what to tell the person when it's missing.
+# An item whose requirement is missing is reported as blocked and never offered,
+# so its installer can't start and fail (Docker Desktop opens a "WSL not installed"
+# dialog when it starts without WSL).
+PREREQS = {
+    "wsl": ("the WSL 2 package", "In an admin PowerShell run `wsl --install` (or `wsl --update` if you "
+            "already have a Linux distro), restart, and it will be offered again."),
+}
 
 
 # ---------------------------------------------------------------- catalog
@@ -108,6 +116,9 @@ def validate_catalog(items: list[dict]) -> list[str]:
                 problems.append(f"{iid} [mac]: winget id on the Mac side")
             if os_name == "windows" and ("brew" in spec or "cask" in spec):
                 problems.append(f"{iid} [windows]: Homebrew name on the Windows side")
+            for req in spec.get("requires", []):
+                if req not in PREREQS:
+                    problems.append(f"{iid} [{os_name}]: unknown requirement {req!r}")
         if it.get("tier") not in ("check",) + PICK_ONE and not it.get("blurb"):
             problems.append(f"{iid}: no blurb (one line shown when fix asks about it)")
         if it.get("tier") in PICK_ONE and not it.get("choice"):
@@ -196,6 +207,26 @@ class Probe:
         self._gh_ext = None
         self._appx = {}
         self._uninstall = None
+        self._wsl = None
+
+    def has(self, req: str) -> bool:
+        """Whether a PREREQS requirement is met on this machine."""
+        if req == "wsl":
+            return self.wsl()
+        return False
+
+    def wsl(self) -> bool:
+        """WSL 2 as a package (what `wsl --install` puts in place, and what Docker
+        Desktop looks for). Only files and the Store package list are checked:
+        running wsl.exe on a machine without WSL can stop and offer to install it."""
+        if self._wsl is None:
+            found = False
+            if self.os == "windows":
+                pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+                found = (Path(pf) / "WSL" / "wsl.exe").is_file() or \
+                    self.appx("MicrosoftCorporationII.WindowsSubsystemForLinux")
+            self._wsl = found
+        return self._wsl
 
     def plugins(self) -> list[dict]:
         if self._plugins is None:
@@ -300,6 +331,10 @@ def detect(spec: dict, probe: Probe) -> Result:
     if not found and spec.get("detect_gh_ext"):
         found = any(e in probe.gh_extensions() for e in spec["detect_gh_ext"])
     if not found:
+        unmet = [r for r in spec.get("requires", []) if not probe.has(r)]
+        if unmet:
+            name, how = PREREQS[unmet[0]]
+            return Result("blocked", f"needs {name}, which isn't installed. {how}")
         return Result("missing")
     if "version_cmd" in spec:
         r = run_quiet(spec["version_cmd"])
@@ -318,7 +353,8 @@ def detect(spec: dict, probe: Probe) -> Result:
 
 # ---------------------------------------------------------------- output
 
-LABELS = {"ok": "[ok]     ", "missing": "[missing]", "old": "[old]    ", "n/a": "[n/a]    ", "manual": "[manual] "}
+LABELS = {"ok": "[ok]     ", "missing": "[missing]", "old": "[old]    ", "n/a": "[n/a]    ", "manual": "[manual] ",
+          "blocked": "[blocked]"}
 
 
 def line(it: dict, spec: dict, res: Result) -> str:
@@ -398,15 +434,28 @@ def status_word(st: str) -> str:
 
 def pick_tools(tools: list[dict], statuses: dict[str, Result], inp=input, out=print,
                choice: dict | None = None) -> list[dict]:
-    """Multi-select: numbers separated by commas, 'all' or 'none' (Enter = none)."""
+    """Multi-select: numbers separated by commas, 'all' or 'none' (Enter = none).
+
+    A blocked tool (a requirement is missing) is listed with the reason but
+    can't be picked. A tool with a confirm question isn't part of 'all': it has to
+    be picked by its number."""
     if choice:
         explain(choice, out)
+    blocked = [it for it in tools if statuses.get(it["id"], Result("missing")).status == "blocked"]
+    tools = [it for it in tools if it not in blocked]
     out("")
+    for it in blocked:
+        out(f"  [blocked] {it['name']}: {statuses[it['id']].detail}")
+    if not tools:
+        out("Nothing to pick here right now.")
+        return []
     for n, it in enumerate(tools, 1):
         st = statuses.get(it["id"], Result("missing")).status
         out(f"  {n:>2}. {it['name']}  [{status_word(st)}]")
         if it.get("blurb"):
             out(f"      {it['blurb']}")
+        if it.get("confirm") and st != "ok":
+            out("      Not part of 'all': pick it by its number, and you'll be asked once more.")
     out("")
     out("Pick any by number (e.g. 1,3,5), 'all', or 'none' to skip.")
     while True:
@@ -417,7 +466,8 @@ def pick_tools(tools: list[dict], statuses: dict[str, Result], inp=input, out=pr
         if raw in ("", "none", "n", "skip", "s"):
             return []
         if raw == "all":
-            return list(tools)
+            return [it for it in tools if not it.get("confirm")
+                    or statuses.get(it["id"], Result("missing")).status == "ok"]
         try:
             nums = sorted({int(x) for x in re.split(r"[,\s]+", raw) if x})
         except ValueError:
@@ -492,9 +542,19 @@ def install_item(it: dict, os_name: str, dry_run: bool, out=print) -> None:
         out(f"  By hand: {spec['manual']}")
 
 
+def asks_again(it: dict, statuses: dict[str, Result]) -> bool:
+    """A picked tool that install_picked asks about once more before installing."""
+    return bool(it.get("confirm")) and statuses[it["id"]].status != "ok"
+
+
 def install_picked(it: dict, os_name: str, statuses: dict[str, Result], probe: Probe,
-                   dry_run: bool, out=print) -> None:
+                   dry_run: bool, out=print, inp=input) -> bool:
+    """Install (or finish setting up) a picked tool. False when the person
+    said no to its confirm question, or a requirement is missing."""
     out("")
+    if statuses[it["id"]].status == "blocked":   # never install past a missing requirement
+        out(f"Skipped {it['name']}: {statuses[it['id']].detail}")
+        return False
     if statuses[it["id"]].status == "ok":
         missing_subs = [s for s in it[os_name].get("sub_skills", []) if not probe.skill(s)]
         rerun = it[os_name].get("rerun_after") and it[os_name].get("after")
@@ -507,9 +567,15 @@ def install_picked(it: dict, os_name: str, statuses: dict[str, Result], probe: P
         for key in ("brew", "cask", "winget", "run"):
             spec.pop(key, None)
         install_item({**it, os_name: spec}, os_name, dry_run, out)
-        return
+        return True
+    if it.get("confirm"):
+        question = it["confirm"] if isinstance(it["confirm"], str) else f"Install {it['name']} now?"
+        if not ask_yes_no(question, inp, out):
+            out(f"  Skipped {it['name']}.")
+            return False
     out(f"Installing {it['name']} (you picked it).")
     install_item(it, os_name, dry_run, out)
+    return True
 
 
 def fix(items: list[dict], os_name: str, args, inp=input, out=print,
@@ -575,16 +641,20 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
                 for ln in tips.strip().splitlines():
                     out(f"  {ln}")
             for it in [i for i in group if i.get("choice") == picked_id]:
-                install_picked(it, os_name, statuses, probe, args.dry_run, out)
+                install_picked(it, os_name, statuses, probe, args.dry_run, out, inp)
         else:
             picked = pick_tools(group, statuses, inp, out, choice=choice)
             for it in group:
                 if it in picked:
-                    decided[it["id"]] = None
+                    if not asks_again(it, statuses):
+                        decided[it["id"]] = None
                 elif statuses[it["id"]].status in ("missing", "old"):
                     decided[it["id"]] = it
             for it in picked:
-                install_picked(it, os_name, statuses, probe, args.dry_run, out)
+                yes = install_picked(it, os_name, statuses, probe, args.dry_run, out, inp)
+                # Recorded after its second question, so a no counts only if input didn't run out first.
+                if yes or statuses[it["id"]].status in ("missing", "old"):
+                    decided[it["id"]] = None if yes else it
 
     if not args.dry_run:
         declines.record(answered(), home)
@@ -701,14 +771,22 @@ def offer_step(items: list[dict], os_name: str, choices: dict[str, dict], dry_ru
                 for ln in opt.get(f"tips_{os_name}", "").strip().splitlines():
                     out(f"  {ln}")
                 for it in [i for i in group if i.get("choice") == picked_id]:
-                    install_picked(it, os_name, statuses, probe, False, out)
+                    install_picked(it, os_name, statuses, probe, False, out, inp)
             else:
                 picked = pick_tools(group, statuses, inp, out, choice=choice)
                 for it in group:
-                    decided[it["id"]] = None if it in picked else it
+                    if not (it in picked and asks_again(it, statuses)):
+                        decided[it["id"]] = None if it in picked else it
                 for it in picked:
-                    install_picked(it, os_name, statuses, probe, False, out)
+                    yes = install_picked(it, os_name, statuses, probe, False, out, inp)
+                    decided[it["id"]] = None if yes else it   # after its second question, as in fix
         declines.record(answered(), home)
+    for it in items:
+        spec = it.get(os_name, {})
+        if spec.get("requires") and spec.get("status") != "n/a":
+            res = detect(spec, probe)
+            if res.status == "blocked":
+                out(f"Not offered: {it['name']} {res.detail}")
     if skipped:
         out(f"Not offered, because you said no before: {', '.join(skipped)}. "
             f"`fix` offers them again.")
