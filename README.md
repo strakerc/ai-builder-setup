@@ -165,7 +165,15 @@ any new tools. `update --dry-run` shows the notes and changes nothing.
 
 Releases are made by [release-please](https://github.com/googleapis/release-please):
 each merge to `main` with a Conventional Commit message (`feat: ...`,
-`fix: ...`) updates a release PR, and merging that PR tags the release.
+`fix: ...`, `docs: ...`) updates a release PR, and merging that PR tags the
+release. `chore:`, `ci:`, `test:` and `refactor:` merges don't make a release
+on their own.
+
+The rules, skills and PR template change how agents work, so a change to
+them is a release even when no code changes. Use `feat:` when it adds or
+changes behavior (a new rule, a different PR format), `fix:` when it corrects
+one, and `docs:` for wording that changes nothing an agent does. Never use
+`chore:` for them: it would leave every machine on the old rules.
 
 ## If Claude is running this setup
 
