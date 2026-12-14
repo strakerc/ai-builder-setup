@@ -7,8 +7,11 @@ adds a section to CHANGELOG.md.
 This module tells people who already ran the setup that there's something new:
 
   python machine_setup.py update            show what changed, ask, then update
-  python machine_setup.py update --notify   one line if a newer release is out
-                                            (for the Claude Code session-start hook)
+  python machine_setup.py update --yes      update without asking (for Claude, after
+                                            the person said yes to a --dry-run)
+  python machine_setup.py update --notify   one line if a newer release is out, or if
+                                            this machine is behind its checkout
+                                            (for the session-start hooks)
 
 The setup's state (the version whose rules were last installed, and when the
 last check ran) lives in ~/.ai-builder-setup/state.json.
@@ -17,11 +20,15 @@ last check ran) lives in ~/.ai-builder-setup/state.json.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
+
+from tools import machine_status
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO / "version.txt"
@@ -42,8 +49,8 @@ def fmt(v: tuple[int, int, int]) -> str:
 
 def local_version(repo: Path = REPO) -> tuple[int, int, int] | None:
     try:
-        return parse((repo / "version.txt").read_text(encoding="utf-8").strip())
-    except OSError:
+        return parse((repo / "version.txt").read_text(encoding="utf-8-sig").strip())
+    except (OSError, ValueError):   # ValueError covers a file saved in another encoding
         return None
 
 
@@ -78,16 +85,31 @@ def record_rules_installed(home: Path | None = None, repo: Path = REPO) -> None:
 
 # ---------------------------------------------------------------- git
 
-def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess | None:
+def git(repo: Path, *args: str, timeout: int = 30,
+        interactive: bool = False) -> subprocess.CompletedProcess | None:
+    """Run git in repo. None if it couldn't run or took longer than timeout.
+
+    Output goes to temporary files, not pipes: a credential helper that
+    outlives a killed git can hold a pipe open, and reading it would wait past
+    the timeout. Unless interactive, git gets no stdin and may not prompt for
+    a sign-in, so it can't hold the session-start hook open either.
+    """
+    env = None if interactive else {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     try:
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout)
+        with tempfile.TemporaryFile() as o, tempfile.TemporaryFile() as e:
+            proc = subprocess.run(["git", "-C", str(repo), *args], stdout=o, stderr=e, timeout=timeout,
+                                  stdin=None if interactive else subprocess.DEVNULL, env=env)
+            o.seek(0)
+            e.seek(0)
+            return subprocess.CompletedProcess(proc.args, proc.returncode,
+                                               o.read().decode("utf-8", "replace"),
+                                               e.read().decode("utf-8", "replace"))
     except (OSError, subprocess.SubprocessError):
         return None
 
 
-def fetch_tags(repo: Path = REPO, timeout: int = 30) -> bool:
-    r = git(repo, "fetch", "--quiet", "--tags", "origin", timeout=timeout)
+def fetch_tags(repo: Path = REPO, timeout: int = 30, interactive: bool = False) -> bool:
+    r = git(repo, "fetch", "--quiet", "--tags", "origin", timeout=timeout, interactive=interactive)
     return bool(r and r.returncode == 0)
 
 
@@ -136,8 +158,10 @@ def current_branch(repo: Path = REPO) -> str:
 # ---------------------------------------------------------------- commands
 
 def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None,
-           out=print, dry_run: bool = False, fetch=None) -> int:
-    """Print one line when a newer release is out. Quiet otherwise; never fails.
+           out=print, dry_run: bool = False, fetch=None, status=None) -> int:
+    """Print one line when a newer release is out, or else when something this
+    machine set up (rules, hooks, permissions) is older than the checkout.
+    Quiet otherwise; never fails.
 
     Tries GitHub at most once a day, whether or not the try works, so an
     offline machine doesn't wait on a fetch at every session start. A dry run
@@ -157,40 +181,105 @@ def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None
         except OSError:
             pass
         fetch(repo)
-    have, latest = local_version(repo), latest_tag(repo)
+    try:
+        have, latest = local_version(repo), latest_tag(repo)
+    except Exception:   # a session start must never fail over this
+        have = latest = None
     if have and latest and latest > have:
         out(f"Straker's AI builder setup {fmt(latest)} is out (this machine has {fmt(have)}). "
-            f"To see what changed and update, run: python machine_setup.py update  (in {repo})")
+            f"To see what changed and update, run: {machine_status.PY} machine_setup.py update  (in {repo}). "
+            f"Claude: run it with --dry-run, show the person the notes, and only after they say yes "
+            f"run the `update --yes --to ...` line the dry run prints.")
+        return 0
+    try:
+        behind = (status or machine_status.todos)(home)
+    except Exception:   # a session start must never fail over this
+        behind = []
+    if behind:
+        out(machine_status.one_line(behind, repo))
     return 0
 
 
-def run_new_rules_step(repo: Path = REPO, out=print, run=subprocess.run) -> int:
+def run_new_rules_step(repo: Path = REPO, out=print, run=subprocess.run, dry_run: bool = False) -> int:
     """Run `machine_setup.py rules` from the checkout as it is now on disk."""
     try:
-        r = run([sys.executable, str(repo / "machine_setup.py"), "rules"], cwd=str(repo))
+        r = run([sys.executable, str(repo / "machine_setup.py"), "rules", *(["--dry-run"] if dry_run else [])],
+                cwd=str(repo))
     except OSError as e:
-        out(f"Couldn't start the rules step ({e}). Run it yourself: python machine_setup.py rules")
+        out(f"Couldn't start the rules step ({e}). Run it yourself: {machine_status.PY} machine_setup.py rules")
         return 1
     if r.returncode != 0:
-        out("The rules step didn't finish. Run it again any time: python machine_setup.py rules")
+        out(f"The rules step didn't finish. Run it again any time: {machine_status.PY} machine_setup.py rules")
     return r.returncode
 
 
-def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
-           install_rules=None) -> int:
-    """Show what's new since this checkout's version, ask, then fast-forward to it."""
+def run_new_status(repo: Path = REPO, out=print, run=subprocess.run) -> int:
+    """List what's behind on this machine, using the code just pulled (it may check more)."""
+    try:
+        return run([sys.executable, str(repo / "machine_setup.py"), "update", "--status"], cwd=str(repo)).returncode
+    except OSError as e:
+        out(f"Couldn't list what's left to do ({e}). Run: {machine_status.PY} machine_setup.py update --status")
+        return 1
+
+
+def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
+    items = machine_status.todos(home)
+    machine_status.report(items, repo, out)
+    return 1 if any(t.failed for t in items) else 0
+
+
+def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=input, out=print,
+           install_rules=None, show_status=None, home: Path | None = None, to: str | None = None,
+           commit: str | None = None) -> int:
+    """Show what's new since this checkout's version, ask, then fast-forward to it.
+
+    Then the rules step and the list of anything else on this machine that's
+    behind. With yes (Claude, after the person said yes to a dry run) it doesn't
+    ask about the update, and runs the rules step as a dry run, since the rules
+    change needs its own yes. yes needs `to` and `commit`, the release and
+    commit the dry run showed, so nothing the person didn't see is installed:
+    not a release published after their yes, nor a tag moved since."""
+    py = machine_status.PY
+    pinned = parse(to) if to else None
+    if to and pinned is None:
+        out(f"'{to}' isn't a version like v1.4.0. Nothing was changed.")
+        return 1
+    if yes and not dry_run and (pinned is None or not commit):
+        out("update --yes needs the release and commit the person said yes to, as")
+        out("--to vX.Y.Z --commit SHA (the dry run prints the whole line). Nothing was changed.")
+        return 1
     have = local_version(repo)
     out(f"This checkout is {fmt(have) if have else 'unversioned'}. Checking GitHub for releases...")
-    if not fetch_tags(repo):
+    if not fetch_tags(repo, interactive=not yes):
         out("Couldn't reach GitHub (git fetch failed). Nothing was changed.")
         return 1
     latest = latest_tag(repo)
-    if latest is None:
+    if pinned is not None:
+        found = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{fmt(pinned)}^{{commit}}")
+        if not found or found.returncode != 0:
+            out(f"There's no release {fmt(pinned)}. Nothing was changed.")
+            return 1
+        target_sha = found.stdout.strip()
+        if commit and not target_sha.startswith(commit.lower()):
+            out(f"{fmt(pinned)} now points at {target_sha[:12]}, not the {commit[:12]} that was approved.")
+            out("Nothing was changed. Run update --dry-run again and show the person the new notes.")
+            return 1
+        if have is not None and pinned <= have:
+            out(f"This checkout is already on {fmt(have)}, so there's nothing to update to {fmt(pinned)}.")
+            return 0
+        latest = pinned
+    elif latest is None:
         out("No releases have been published yet. Nothing to update.")
         return 0
     if have is not None and latest <= have:
         out(f"You're on the latest release ({fmt(have)}).")
-        return 0
+        out("")
+        return status(repo, home, out) if show_status is None else show_status()
+    target = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{fmt(latest)}^{{commit}}")
+    if not target or target.returncode != 0:
+        out(f"Couldn't read the commit for {fmt(latest)}. Nothing was changed.")
+        return 1
+    sha = target.stdout.strip()
 
     notes = notes_between(changelog_at(latest, repo), have, latest)
     out("")
@@ -207,25 +296,42 @@ def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
         out(f"This checkout is on '{branch}', not main, so it wasn't updated. Switch to main first.")
         return 1
     if dry_run:
-        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules.")
+        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules")
+        out("and list anything else on this machine to redo.")
+        out(f"Claude: show the person these notes, and after their yes run: "
+            f"{py} machine_setup.py update --yes --to {fmt(latest)} --commit {sha}")
         return 0
 
     from tools.install_rules import ask_yes_no  # same y/n prompt as the rules step
-    if not ask_yes_no(f"Update this checkout to {fmt(latest)}?", inp, out):
+    if not yes and not ask_yes_no(f"Update this checkout to {fmt(latest)}?", inp, out):
         out("Left it as it was. Run update again any time.")
         return 0
-    r = git(repo, "merge", "--ff-only", fmt(latest))
+    # --no-overwrite-ignore: git itself refuses to replace an ignored local
+    # file the release adds (any case, file or folder), and changes nothing.
+    r = git(repo, "merge", "--ff-only", "--no-overwrite-ignore", sha, interactive=True)
     if not r or r.returncode != 0:
         out("Couldn't fast-forward main to the release, so nothing was changed:")
         out((r.stderr if r else "git didn't run").strip())
+        out("If git names files that would be overwritten, move them somewhere else and run update again.")
         return 1
     out(f"Updated to {fmt(latest)}.")
     out("")
-    out("The working rules may have changed. Here's the rules step, which asks before writing:")
-    # Run the rules step from the files just pulled, in a new process. This
-    # process still has the old version's code loaded, so calling the step
-    # in-process would skip anything the new release added to it.
-    (install_rules or (lambda: run_new_rules_step(repo, out)))()
+    if yes:
+        out("The working rules may have changed. Here's the change, as a dry run:")
+    else:
+        out("The working rules may have changed. Here's the rules step, which asks before writing:")
+    # Run the rules step and the status list from the files just pulled, in new
+    # processes. This process still has the old version's code loaded, so
+    # running them in-process would skip anything the new release added.
+    rules_code = (install_rules or (lambda: run_new_rules_step(repo, out, dry_run=yes)))()
+    if yes:
+        if rules_code:
+            out(f"Claude: the rules preview didn't finish, so there's nothing to approve yet. Tell the person,")
+            out(f"and once it's fixed run {py} machine_setup.py rules --dry-run and show them that.")
+        else:
+            out(f"Claude: show the person this change, and after their yes run: {py} machine_setup.py rules --yes")
     out("")
-    out("New tools, if any, show up in: python machine_setup.py check")
-    return 0
+    status_code = (show_status or (lambda: run_new_status(repo, out)))()
+    out("")
+    out(f"New tools, if any, show up in: {py} machine_setup.py check")
+    return 1 if (rules_code or status_code) else 0

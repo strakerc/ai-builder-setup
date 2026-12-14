@@ -616,6 +616,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("permissions", parents=[common], help="add Claude Code permission rules (run it yourself)")
     u = sub.add_parser("update", parents=[common], help="show what's new, ask, then update this checkout")
     u.add_argument("--notify", action="store_true", help="only print one line if a newer release is out")
+    u.add_argument("--yes", action="store_true", help="update without asking (after a --dry-run was approved)")
+    u.add_argument("--to", metavar="VERSION", help="update to this release (vX.Y.Z), not the newest")
+    u.add_argument("--commit", metavar="SHA", help="with --yes: the release's commit the dry run showed")
+    u.add_argument("--status", action="store_true",
+                   help="only list what on this machine is older than this checkout")
     h = sub.add_parser("hook", parents=[common],
                        help="add a Claude Code and Codex session-start check for new releases (run it yourself)")
     h.add_argument("--yes", action="store_true", help="write without asking")
@@ -632,8 +637,11 @@ def main(argv: list[str] | None = None) -> int:
     if command == "rules":
         rules_step(dry_run=args.dry_run, yes=getattr(args, "yes", False))
         return 0
+    if command == "update" and getattr(args, "status", False):
+        return releases.status()
     if command == "update":
-        return releases.update(dry_run=args.dry_run)
+        return releases.update(dry_run=args.dry_run, yes=getattr(args, "yes", False),
+                               to=getattr(args, "to", None), commit=getattr(args, "commit", None))
     if command in ("permissions", "hook", "merge-hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
         print(f"Refusing to write the {command} step from inside Claude Code: Claude doesn't change its own")
         print("settings. Run this yourself in your own terminal (--dry-run is fine from Claude).")
@@ -675,7 +683,9 @@ def main(argv: list[str] | None = None) -> int:
         report(shown, os_name, Probe(os_name))
         print("")
         print("Nothing was changed. Run `fix` to install what's missing.")
-        releases.notify(dry_run=args.dry_run)
+        print("")
+        releases.status()
+        releases.notify(dry_run=args.dry_run, status=lambda _h: [])
         return 0
     fix(items, os_name, args, choices=load_choices())
     return 0

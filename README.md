@@ -16,6 +16,24 @@ and a few files both of them use:
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release (see [Staying up to date](#staying-up-to-date)) |
 | [`tests/`](tests/) | Unit tests: `python -m unittest discover -s tests -t .` |
 
+## Already set up? Update
+
+If this machine already has the setup, you don't need the steps below. From
+the folder you cloned it into, run:
+
+```powershell
+python machine_setup.py update
+```
+
+It shows what changed since your version and asks before updating. Then it
+shows any change to the working rules and asks again, and ends with a list of
+anything else on this machine that the new release changed, such as a hook,
+with the exact command for each. Some of those you run yourself in your own
+terminal, because Claude doesn't change its own settings; the list says which.
+See [Staying up to date](#staying-up-to-date) for more.
+
+## New machine
+
 Get the repo first, then run every command from its root folder unless a
 step says otherwise:
 
@@ -122,8 +140,9 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    python machine_setup.py hook
    ```
 
-   Codex skips a new hook until you trust it: start Codex, type `/hooks`
-   and trust the update check.
+   Codex skips a new hook until you trust it: run `codex` in a terminal
+   (the Codex CLI; the ChatGPT and Codex desktop apps don't have this),
+   type `/hooks` and trust the update check.
 
 6. **Optional: check each PR merge before it runs.** Ask first; skip it if
    the person doesn't want it. **The person runs this, not Claude**, because
@@ -158,10 +177,26 @@ yourself:
 python machine_setup.py update
 ```
 
-`update` shows what changed since your version and asks before it moves
-this checkout to the new release. Then it runs the rules step, which shows
-any change to the working rules and asks again. Run `check` afterwards for
-any new tools. `update --dry-run` shows the notes and changes nothing.
+`update` does the whole upgrade, in this order:
+
+1. Shows what changed since your version and asks before it moves this
+   checkout to the new release. `update --dry-run` shows the notes and
+   changes nothing but the list of release tags git keeps.
+2. Runs the rules step, which shows any change to the working rules and
+   skills and asks again.
+3. Lists anything else on this machine that's now older than the checkout:
+   the permission rules, the session-start hook (in Claude Code or Codex) and
+   the merge hook. It only lists the ones this machine already has, each with
+   its command and who runs it. `update --status` shows just this list, and
+   `check` ends with it too.
+
+Run `check` afterwards for any new tools.
+
+**Coming from 1.4.0 or older?** Those releases' `update` doesn't have the
+list in step 3, so after updating once, run
+`python machine_setup.py update --status` to see what's left. From then on
+the session-start hook also says when anything here is older than the
+checkout, such as rules that releases before 1.3.1 didn't refresh.
 
 Releases are made by [release-please](https://github.com/googleapis/release-please):
 each merge to `main` with a Conventional Commit message (`feat: ...`,
@@ -198,6 +233,15 @@ These apply on both operating systems. Each guide adds its own details.
   the like with the flags the guide gives, and hand the user only the browser
   step (a code to paste, an Authorize button). Do the GitHub login and the Git
   identity step during onboarding, not later when a push fails.
+- **Updating.** When the session-start hook says a new release is out, run
+  `python machine_setup.py update --dry-run`, show the user the notes, and
+  run the `update --yes --to vX.Y.Z` line it prints only after they say yes,
+  so a release published in between isn't installed unseen. If `--yes` is
+  refused, the checkout is 1.4.0 or older: ask the user to run plain
+  `update` in their own terminal. `--yes` updates the checkout,
+  shows the rules change as a dry run (run `rules --yes` after a second yes),
+  and lists anything else to redo. Give the user the commands marked as
+  theirs; don't run them.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
   apps to install rather than answering a script's prompts yourself. For the
   rules step, run `python machine_setup.py rules --dry-run`, show the user

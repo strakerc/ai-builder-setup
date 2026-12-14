@@ -115,11 +115,140 @@ class RepoTests(unittest.TestCase):
     def test_update_shows_notes_asks_and_fast_forwards(self):
         lines, ran = [], []
         code = rel.update(self.repo, inp=lambda _q: "y", out=lines.append,
-                          install_rules=lambda: ran.append(True))
+                          install_rules=lambda: ran.append("rules"), show_status=lambda: ran.append("status"))
         self.assertEqual(code, 0)
         self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
         self.assertTrue(any("* one" in l for l in lines))
+        self.assertEqual(ran, ["rules", "status"])
+
+    def test_update_yes_does_not_ask_and_dry_runs_the_rules(self):
+        asked, calls, lines = [], [], []
+
+        class Done:
+            returncode = 0
+
+        def fake_run(cmd, cwd=None):
+            calls.append(cmd[2:])
+            return Done()
+
+        code = rel.update(self.repo, yes=True, to="v1.1.0", commit=self.sha("v1.1.0"), inp=lambda q: asked.append(q) or "n", out=lines.append,
+                          install_rules=lambda: rel.run_new_rules_step(self.repo, quiet, fake_run, dry_run=True),
+                          show_status=lambda: rel.run_new_status(self.repo, quiet, fake_run))
+        self.assertEqual(code, 0)
+        self.assertEqual(asked, [])
+        self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
+        self.assertEqual(calls, [["rules", "--dry-run"], ["update", "--status"]])
+        self.assertTrue(any("rules --yes" in l for l in lines))
+
+    def test_update_yes_needs_the_approved_version(self):
+        lines = []
+        code = rel.update(self.repo, yes=True, out=lines.append, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual(rel.local_version(self.repo), (1, 0, 0))
+        self.assertTrue(any("--to" in l for l in lines))
+
+    def test_update_to_installs_the_approved_release_not_a_newer_one(self):
+        self.commit(self.origin, "1.2.0", CHANGELOG)
+        git(self.origin, "tag", "v1.2.0")
+        code = rel.update(self.repo, yes=True, to="v1.1.0", commit=self.sha("v1.1.0"), out=quiet,
+                          install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 0)
+        self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
+
+    def test_update_to_unknown_release_changes_nothing(self):
+        code = rel.update(self.repo, yes=True, to="v9.9.9", commit="abc", out=quiet,
+                          install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual(rel.local_version(self.repo), (1, 0, 0))
+
+    def test_dry_run_prints_the_pinned_command(self):
+        lines = []
+        rel.update(self.repo, dry_run=True, out=lines.append)
+        self.assertTrue(any(f"update --yes --to v1.1.0 --commit {self.sha('v1.1.0')}" in l for l in lines))
+
+    def sha(self, tag):
+        git(self.repo, "fetch", "-q", "--tags", "origin")
+        return rel.git(self.repo, "rev-parse", f"{tag}^{{commit}}").stdout.strip()
+
+    def test_update_yes_refuses_a_moved_tag(self):
+        approved = self.sha("v1.1.0")
+        (self.origin / "late.txt").write_text("x")
+        git(self.origin, "add", "-A")
+        git(self.origin, "commit", "-q", "-m", "late")
+        git(self.origin, "tag", "-f", "v1.1.0")
+        git(self.repo, "fetch", "-q", "--tags", "--force", "origin")
+        code = rel.update(self.repo, yes=True, to="v1.1.0", commit=approved, out=quiet,
+                          install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual(rel.local_version(self.repo), (1, 0, 0))
+
+    def test_rules_preview_failure_is_not_offered_for_approval(self):
+        lines = []
+        code = rel.update(self.repo, yes=True, to="v1.1.0", commit=self.sha("v1.1.0"), out=lines.append,
+                          install_rules=lambda: 1, show_status=lambda: 0)
+        self.assertEqual(code, 1)
+        self.assertFalse(any("rules --yes" in l for l in lines))
+        self.assertTrue(any("rules --dry-run" in l for l in lines))
+
+    def test_status_failure_makes_update_fail(self):
+        code = rel.update(self.repo, inp=lambda _q: "y", out=quiet, install_rules=lambda: 0, show_status=lambda: 1)
+        self.assertEqual(code, 1)
+
+    def test_utf16_version_file_does_not_break_notify(self):
+        (self.repo / "version.txt").write_text("1.0.0", encoding="utf-16")
+        self.assertIsNone(rel.local_version(self.repo))
+        self.assertEqual(rel.notify(self.repo, self.home, now=1e9, out=quiet), 0)
+
+    def test_update_refuses_to_overwrite_ignored_files(self):
+        (self.origin / "extra.md").write_text("from the release")
+        self.commit(self.origin, "1.2.0", CHANGELOG)
+        git(self.origin, "tag", "v1.2.0")
+        (self.repo / ".git" / "info" / "exclude").write_text("extra.md\n")
+        (self.repo / "extra.md").write_text("mine")
+        lines = []
+        code = rel.update(self.repo, inp=lambda _q: "y", out=lines.append, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual((self.repo / "extra.md").read_text(), "mine")
+        self.assertTrue(any("extra.md" in l for l in lines))
+
+    def test_update_refuses_to_overwrite_an_ignored_file_where_a_folder_goes(self):
+        (self.origin / "local").mkdir()
+        (self.origin / "local" / "entry").write_text("from the release")
+        self.commit(self.origin, "1.2.0", CHANGELOG)
+        git(self.origin, "tag", "v1.2.0")
+        (self.repo / ".git" / "info" / "exclude").write_text("local\n")
+        (self.repo / "local").write_text("mine")
+        code = rel.update(self.repo, inp=lambda _q: "y", out=quiet, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual((self.repo / "local").read_text(), "mine")
+
+    def test_update_on_latest_still_lists_what_is_behind(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        ran = []
+        code = rel.update(self.repo, inp=lambda _q: "y", out=quiet, show_status=lambda: ran.append(True) or 0)
+        self.assertEqual(code, 0)
         self.assertEqual(ran, [True])
+
+    def test_notify_names_what_is_behind_when_current(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        lines = []
+        rel.notify(self.repo, self.home, now=1e9, out=lines.append,
+                   status=lambda _h: [rel.machine_status.Todo("rules", "w", "c", False)])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("(rules)", lines[0])
+
+    def test_notify_release_line_wins_over_status(self):
+        lines = []
+        rel.notify(self.repo, self.home, now=1e9, out=lines.append,
+                   status=lambda _h: [rel.machine_status.Todo("rules", "w", "c", False)])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("v1.1.0", lines[0])
+
+    def test_notify_never_fails_on_status_error(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        def boom(_h):
+            raise RuntimeError("x")
+        self.assertEqual(rel.notify(self.repo, self.home, now=1e9, out=quiet, status=boom), 0)
 
     def test_rules_step_runs_new_code_from_disk(self):
         calls = []
@@ -134,6 +263,8 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(rel.run_new_rules_step(self.repo, out=quiet, run=fake_run), 0)
         cmd, cwd = calls[0]
         self.assertEqual(cmd[1:], [str(self.repo / "machine_setup.py"), "rules"])
+        rel.run_new_rules_step(self.repo, out=quiet, run=fake_run, dry_run=True)
+        self.assertEqual(calls[1][0][2:], ["rules", "--dry-run"])
         self.assertEqual(cwd, str(self.repo))
 
     def test_rules_step_failure_is_reported(self):
