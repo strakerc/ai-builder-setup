@@ -204,7 +204,8 @@ machine where you said it, in `~/.ai-builder-setup/state.json`.
 
 The working rules' start marker carries the release it came from and a hash
 of the rules, such as `<!-- machine-setup:rules:start v1.4.0 sha256:... -->`.
-The rules step uses it to tell older rules (offers the new ones), rules
+The rules step uses it to tell older rules (offers the new ones; the same
+rules from an earlier release count as up to date), rules
 edited by hand (says so, shows the difference and asks) and newer rules from
 a newer clone (leaves them alone). An old marker with no version counts as
 older, so it's rewritten after your next yes.

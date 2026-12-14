@@ -9,7 +9,9 @@ alone and running it again only replaces what's between the markers:
 
 The start marker says which release the rules came from and holds a hash of
 them, so the file itself says what it has, whatever state.json says:
-- an older version (or an old marker with none) is offered the new rules;
+- other rules from an older version (or an old marker with no version) are
+  offered the new rules; the same rules from an older release count as
+  current, since most releases don't change them;
 - the same version with a different hash was edited by hand: the step says
   so, shows the difference and asks;
 - a newer version (from a newer clone) is left alone.
@@ -119,9 +121,10 @@ def block_state(existing: str | None, rules: str, version: tuple[int, int, int] 
         return "current" if block.version == version and block.body == body_of(rules) else "older"
     if block.version > version:
         return "newer"
-    if block.version < version or block.body != body_of(rules):
-        return "older"   # same version with other rules: a checkout between releases
-    return "current"
+    # Same rules from an earlier release count as current: most releases don't
+    # touch the rules, and rewriting only the marker would ask a yes for nothing.
+    # Other rules at the same version come from a checkout between releases.
+    return "current" if block.body == body_of(rules) else "older"
 
 
 def merge(existing: str | None, rules: str, version: tuple[int, int, int] | None = None) -> str:

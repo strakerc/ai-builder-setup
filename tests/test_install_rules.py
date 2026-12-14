@@ -27,6 +27,9 @@ class MarkerTests(unittest.TestCase):
     def test_older_version_reads_as_older(self):
         self.assertEqual(ir.block_state(ir.merge(None, "# old\n", (1, 3, 0)), RULES, V), "older")
 
+    def test_same_rules_from_an_older_release_are_current(self):
+        self.assertEqual(ir.block_state(ir.merge(None, RULES, (1, 3, 0)), RULES, V), "current")
+
     def test_newer_marker_is_left_alone(self):
         newer = ir.merge(None, "# newer rules\n", (2, 0, 0))
         self.assertEqual(ir.block_state(newer, RULES, V), "newer")
