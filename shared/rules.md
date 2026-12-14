@@ -99,6 +99,9 @@ These apply in every repo unless the repo's own instructions say otherwise.
   silently ignoring it.
 - Treat findings about the spec or design differently from findings about the
   code: a spec finding may need a decision from the person, not a code change.
+- If the repo uses CodeRabbit, read its summary comment yourself: it edits
+  that one comment in place rather than posting a new one. A rating or check
+  result in it counts only when it names the PR's current head commit.
 
 ## Merging, CI and deploys
 
@@ -167,4 +170,6 @@ hold even without it:
 - Edits, commits and branches in your own working copy need no yes. Show any
   write that reaches other people or can't be undone (a push, a PR, a comment,
   a merge, a deploy, a delete, a shared document) before running it, and run
-  it only after a yes.
+  it only after a yes. The one exception: rerunning, once, a failed job that
+  only checks (build, tests, lint) when its log shows a flake. Say you did;
+  `ship-pr` has the conditions.

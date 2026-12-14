@@ -58,10 +58,18 @@ ASK_COMMANDS += [
     "git clean *",
     "git branch -D*",
     "git branch * -D*",
+    # The long and split forms of -D: --delete --force, -d -f, and so on.
+    "git branch --force*",
+    "git branch * --force*",
+    "git branch -f *",
+    "git branch * -f *",
     "git stash drop*",
     "git stash clear*",
     "git checkout .",
     "git checkout -- *",
+    # Paths from a commit or branch (`git checkout HEAD -- file`); a plain
+    # branch switch has no ` -- ` and still runs without asking.
+    "git checkout * -- *",
     "git restore *",
     "gh repo delete*",
 ]

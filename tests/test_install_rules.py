@@ -154,6 +154,30 @@ class SkillTests(unittest.TestCase):
         backups = list(self.claude.parent.glob("SKILL.md.bak-*"))
         self.assertEqual([b.read_text(encoding="utf-8") for b in backups], ["old\n"])
 
+    def test_keeps_crlf_of_an_installed_skill(self):
+        self.claude.parent.mkdir(parents=True)
+        crlf = "---\r\nname: demo\r\ndescription: x\r\n---\r\nbody\r\n"
+        with open(self.claude, "w", encoding="utf-8", newline="") as f:
+            f.write(crlf)
+        self.install(yes=True)
+        self.assertEqual(list(self.claude.parent.glob("SKILL.md.bak-*")), [])
+        self.assertEqual(ir.read_text(self.claude), crlf)
+
+    def test_no_skills_in_checkout_is_not_current(self):
+        empty = Path(self.tmp.name) / "none"
+        self.assertFalse(ir.skills_current(self.home, empty))
+        self.assertEqual(ir.install_skills(self.home, empty, yes=True, out=quiet), [])
+
+    def test_leaves_a_skill_that_changed_while_asking(self):
+        self.claude.parent.mkdir(parents=True)
+        self.claude.write_text("old\n", encoding="utf-8")
+
+        def answer(_q):
+            self.claude.write_text("edited meanwhile\n", encoding="utf-8")
+            return "y"
+        self.install(inp=answer)
+        self.assertEqual(self.claude.read_text(encoding="utf-8"), "edited meanwhile\n")
+
     def test_repo_skills_have_name_and_description(self):
         sources = [src for src, _ in ir.skill_targets(self.home)]
         self.assertTrue(sources)
@@ -166,6 +190,20 @@ class SkillTests(unittest.TestCase):
         rules = ir.RULES_FILE.read_text(encoding="utf-8")
         for src in sorted(ir.SKILLS_DIR.glob("*/SKILL.md")):
             self.assertIn(f"`{src.parent.name}`", rules)
+
+
+class RulesStepTests(unittest.TestCase):
+    def test_rules_wait_for_the_skills(self):
+        from unittest import mock
+        import machine_setup as ms
+        calls = []
+        with mock.patch.object(ms.install_rules, "install_skills", lambda **_k: calls.append("skills")), \
+                mock.patch.object(ms.install_rules, "skills_current", lambda: False), \
+                mock.patch.object(ms.install_rules, "install", lambda **_k: calls.append("rules")), \
+                mock.patch.object(ms.releases, "record_rules_installed", lambda: calls.append("record")), \
+                mock.patch("builtins.print"):
+            ms.rules_step()
+        self.assertEqual(calls, ["skills"])
 
 
 if __name__ == "__main__":

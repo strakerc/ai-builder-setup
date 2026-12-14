@@ -571,9 +571,18 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
 # ---------------------------------------------------------------- main
 
 def rules_step(dry_run: bool = False, yes: bool = False) -> None:
-    """Install the rules (showing the change and asking first) and record the version."""
-    install_rules.install(dry_run=dry_run, yes=yes)
+    """Install the skills, then the rules (showing each change and asking first),
+    and record the version.
+
+    Skills go first: the rules hand their merge and deploy steps to ship-pr, so
+    slimmed rules without the skill would drop those safeguards. If any skill
+    is declined or can't be written, the rules are left as they were."""
     install_rules.install_skills(dry_run=dry_run, yes=yes)
+    if not dry_run and not install_rules.skills_current():
+        print("The skills aren't all installed, so the rules were left as they were:")
+        print("they point at the skills. Run `python machine_setup.py rules` again to finish.")
+        return
+    install_rules.install(dry_run=dry_run, yes=yes)
     # Record the version only when every file now holds these rules and skills (none declined).
     if not dry_run and install_rules.all_current() and install_rules.skills_current():
         try:

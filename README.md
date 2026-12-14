@@ -83,8 +83,10 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    those files. It also installs the skills in
    [`shared/skills/`](shared/skills/) for both agents, such as `ship-pr`,
    which holds the step-by-step merge, CI and deploy procedures the rules
-   point to. It shows the change to each file and asks y/n before writing
-   it, because every repo on the machine reads these files:
+   point to. The skills go in first; if you decline one, the rules are left
+   as they were, since they rely on it. It shows the change to each file
+   and asks y/n before writing it, because every repo on the machine reads
+   these files:
 
    ```powershell
    python machine_setup.py rules
@@ -93,8 +95,8 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 4. **Add Claude Code's permission rules. The person runs this, not Claude.**
    It lets Claude push and install without being refused in auto mode,
    keeps force pushes and destructive git (`reset --hard`, `clean`,
-   `restore`, `branch -D`, dropping stashes, `gh repo delete`) behind a prompt you can
-   still approve, and backs up `~/.claude/settings.json` first. Then start
+   `restore`, `checkout -- <path>`, `branch -D` or `--delete --force`,
+   dropping stashes, `gh repo delete`) behind a prompt you can still approve, and backs up `~/.claude/settings.json` first. Then start
    a new Claude session.
 
    These rules match the command as Claude writes it, so an unusual

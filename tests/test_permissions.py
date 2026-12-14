@@ -42,7 +42,8 @@ class MergeTests(unittest.TestCase):
         for tool in ("Bash", "PowerShell"):
             for pattern in ("git reset --hard*", "git clean *", "git branch -D*", "git stash drop*",
                             "git stash clear*", "git checkout .", "git checkout -- *", "git restore *",
-                            "gh repo delete*"):
+                            "gh repo delete*", "git branch * --force*", "git branch * -f *",
+                            "git checkout * -- *"):
                 self.assertIn(f"{tool}({pattern})", ask)
         # Asked, never denied: the person can still say yes.
         self.assertFalse(any("reset --hard" in r for r in new["permissions"]["deny"]))
