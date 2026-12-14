@@ -40,6 +40,11 @@ Things that cost time once, written down so they don't again.
 - **Merged branches pile up on the remote.** Removing a worktree and its
   local branch leaves the remote branch behind, so delete that as part of the
   same cleanup.
+- **Agents can upload PR images with `gh --attach`.** Committing screenshots
+  to a side branch leaves them in history, and asking a person to drag them
+  into the PR stalls the work. `gh pr create` and `gh pr edit` take
+  `--attach <file>` (gh 2.99+) and rewrite the body's image references to the
+  uploads. See "Screenshots and video" in `shared/rules.md`.
 
 ## Deploys
 
