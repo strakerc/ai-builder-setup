@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -163,6 +164,18 @@ def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None
     return 0
 
 
+def run_new_rules_step(repo: Path = REPO, out=print, run=subprocess.run) -> int:
+    """Run `machine_setup.py rules` from the checkout as it is now on disk."""
+    try:
+        r = run([sys.executable, str(repo / "machine_setup.py"), "rules"], cwd=str(repo))
+    except OSError as e:
+        out(f"Couldn't start the rules step ({e}). Run it yourself: python machine_setup.py rules")
+        return 1
+    if r.returncode != 0:
+        out("The rules step didn't finish. Run it again any time: python machine_setup.py rules")
+    return r.returncode
+
+
 def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
            install_rules=None) -> int:
     """Show what's new since this checkout's version, ask, then fast-forward to it."""
@@ -209,8 +222,10 @@ def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
     out(f"Updated to {fmt(latest)}.")
     out("")
     out("The working rules may have changed. Here's the rules step, which asks before writing:")
-    if install_rules is not None:
-        install_rules()
+    # Run the rules step from the files just pulled, in a new process. This
+    # process still has the old version's code loaded, so calling the step
+    # in-process would skip anything the new release added to it.
+    (install_rules or (lambda: run_new_rules_step(repo, out)))()
     out("")
     out("New tools, if any, show up in: python machine_setup.py check")
     return 0

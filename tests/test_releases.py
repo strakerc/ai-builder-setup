@@ -121,6 +121,28 @@ class RepoTests(unittest.TestCase):
         self.assertTrue(any("* one" in l for l in lines))
         self.assertEqual(ran, [True])
 
+    def test_rules_step_runs_new_code_from_disk(self):
+        calls = []
+
+        class Done:
+            returncode = 0
+
+        def fake_run(cmd, cwd=None):
+            calls.append((cmd, cwd))
+            return Done()
+
+        self.assertEqual(rel.run_new_rules_step(self.repo, out=quiet, run=fake_run), 0)
+        cmd, cwd = calls[0]
+        self.assertEqual(cmd[1:], [str(self.repo / "machine_setup.py"), "rules"])
+        self.assertEqual(cwd, str(self.repo))
+
+    def test_rules_step_failure_is_reported(self):
+        class Failed:
+            returncode = 2
+        lines = []
+        self.assertEqual(rel.run_new_rules_step(self.repo, out=lines.append, run=lambda c, cwd=None: Failed()), 2)
+        self.assertTrue(any("machine_setup.py rules" in l for l in lines))
+
     def test_update_no_leaves_checkout(self):
         code = rel.update(self.repo, inp=lambda _q: "n", out=quiet)
         self.assertEqual(code, 0)
