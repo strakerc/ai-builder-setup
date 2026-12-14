@@ -62,7 +62,7 @@ def state_path(home: Path | None = None) -> Path:
 
 def load_state(home: Path | None = None) -> dict:
     try:
-        data = json.loads(state_path(home).read_text(encoding="utf-8"))
+        data = json.loads(state_path(home).read_text(encoding="utf-8-sig"))   # -sig: PowerShell 5.1 adds a BOM
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -222,6 +222,18 @@ def run_new_status(repo: Path = REPO, out=print, run=subprocess.run) -> int:
         return 1
 
 
+def run_new_offers(repo: Path = REPO, out=print, run=subprocess.run, list_only: bool = False,
+                   dry_run: bool = False) -> int:
+    """Offer missing tools, using the catalog and code just pulled."""
+    try:
+        return run([sys.executable, str(repo / "machine_setup.py"), "update", "--offer",
+                    *(["--list"] if list_only else []), *(["--dry-run"] if dry_run else [])],
+                   cwd=str(repo)).returncode
+    except OSError as e:
+        out(f"Couldn't offer new tools ({e}). Run: {machine_status.PY} machine_setup.py check")
+        return 1
+
+
 def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
     items = machine_status.todos(home)
     machine_status.report(items, repo, out)
@@ -230,11 +242,11 @@ def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
 
 def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=input, out=print,
            install_rules=None, show_status=None, home: Path | None = None, to: str | None = None,
-           commit: str | None = None) -> int:
+           commit: str | None = None, offer=None) -> int:
     """Show what's new since this checkout's version, ask, then fast-forward to it.
 
-    Then the rules step and the list of anything else on this machine that's
-    behind. With yes (Claude, after the person said yes to a dry run) it doesn't
+    Then the rules step, the list of anything else on this machine that's
+    behind, and an offer of the tools it doesn't have that weren't declined. With yes (Claude, after the person said yes to a dry run) it doesn't
     ask about the update, and runs the rules step as a dry run, since the rules
     change needs its own yes. yes needs `to` and `commit`, the release and
     commit the dry run showed, so nothing the person didn't see is installed:
@@ -274,7 +286,10 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
     if have is not None and latest <= have:
         out(f"You're on the latest release ({fmt(have)}).")
         out("")
-        return status(repo, home, out) if show_status is None else show_status()
+        status_code = status(repo, home, out) if show_status is None else show_status()
+        out("")
+        offer_code = (offer or (lambda: run_new_offers(repo, out, list_only=yes, dry_run=dry_run)))()
+        return 1 if (status_code or offer_code) else 0
     target = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{fmt(latest)}^{{commit}}")
     if not target or target.returncode != 0:
         out(f"Couldn't read the commit for {fmt(latest)}. Nothing was changed.")
@@ -296,8 +311,8 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
         out(f"This checkout is on '{branch}', not main, so it wasn't updated. Switch to main first.")
         return 1
     if dry_run:
-        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules")
-        out("and list anything else on this machine to redo.")
+        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules,")
+        out("list anything else on this machine to redo, and offer tools it doesn't have.")
         out(f"Claude: show the person these notes, and after their yes run: "
             f"{py} machine_setup.py update --yes --to {fmt(latest)} --commit {sha}")
         return 0
@@ -333,5 +348,5 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
     out("")
     status_code = (show_status or (lambda: run_new_status(repo, out)))()
     out("")
-    out(f"New tools, if any, show up in: {py} machine_setup.py check")
-    return 1 if (rules_code or status_code) else 0
+    offer_code = (offer or (lambda: run_new_offers(repo, out, list_only=yes)))()
+    return 1 if (rules_code or status_code or offer_code) else 0

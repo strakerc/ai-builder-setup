@@ -5,6 +5,84 @@ from pathlib import Path
 from tools import install_rules as ir
 
 RULES = "# Rules\n\n- one\n- two\n"
+OLD_START = "<!-- machine-setup:rules:start -->"   # the marker before releases had versions
+V = (1, 4, 0)
+
+
+class MarkerTests(unittest.TestCase):
+    def test_marker_round_trips_version_and_hash(self):
+        text = ir.merge(None, RULES, V)
+        block = ir.find_block(text)
+        self.assertEqual(block.version, V)
+        self.assertEqual(block.hash, ir.body_hash(RULES))
+        self.assertEqual(text.splitlines()[0], ir.START)
+        self.assertIn("v1.4.0 sha256:", text.splitlines()[1])
+        self.assertEqual(ir.block_state(text, RULES, V), "current")
+
+    def test_old_block_without_version_line(self):
+        text = f"{OLD_START}\n{RULES}{ir.END}\n"
+        self.assertIsNone(ir.find_block(text).version)
+        self.assertEqual(ir.block_state(text, RULES, V), "unversioned")
+        self.assertEqual(ir.block_state(f"{OLD_START}\n# old\n{ir.END}\n", RULES, V), "older")
+        self.assertEqual(ir.block_state(ir.merge(text, RULES, V), RULES, V), "current")
+
+    def test_old_installer_still_finds_the_new_block(self):
+        # Before the version line, install looked for this exact start marker.
+        text = ir.merge("notes\n", RULES, V)
+        self.assertIn(OLD_START + "\n", text)
+
+    def test_marker_quoted_mid_line_is_not_a_block(self):
+        notes = f"Use `{OLD_START}` to mark it.\nmy notes\n"
+        text = ir.merge(notes, RULES, V)
+        self.assertTrue(text.startswith(notes))
+        self.assertEqual(ir.find_block(text).body, ir.body_of(RULES))
+
+    def test_two_blocks_are_refused(self):
+        once = ir.merge(None, RULES, V)
+        with self.assertRaises(ValueError):
+            ir.find_block(once + once)
+
+    def test_older_clone_leaves_newer_edited_rules_alone(self):
+        text = ir.merge(None, RULES, (2, 0, 0)).replace("- two", "- two, mine")
+        self.assertEqual(ir.block_state(text, RULES, V), "newer")
+
+    def test_edit_at_an_older_release_still_gets_new_rules(self):
+        text = ir.merge(None, "# old\n", (1, 3, 0)).replace("# old", "# old, mine")
+        self.assertEqual(ir.block_state(text, RULES, V), "older")
+
+    def test_older_version_reads_as_older(self):
+        self.assertEqual(ir.block_state(ir.merge(None, "# old\n", (1, 3, 0)), RULES, V), "older")
+
+    def test_same_rules_from_an_older_release_are_current(self):
+        self.assertEqual(ir.block_state(ir.merge(None, RULES, (1, 3, 0)), RULES, V), "current")
+
+    def test_newer_marker_is_left_alone(self):
+        newer = ir.merge(None, "# newer rules\n", (2, 0, 0))
+        self.assertEqual(ir.block_state(newer, RULES, V), "newer")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "CLAUDE.md"
+            path.write_text(newer, encoding="utf-8")
+            self.assertEqual(ir.install([path], rules=RULES, yes=True, out=quiet, version=V), [])
+            self.assertEqual(path.read_text(encoding="utf-8"), newer)
+            self.assertTrue(ir.all_current([path], RULES, V))
+
+    def test_hand_edit_is_detected_and_asked_about(self):
+        text = ir.merge(None, RULES, V).replace("- two", "- two, my way")
+        self.assertEqual(ir.block_state(text, RULES, V), "edited")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "CLAUDE.md"
+            path.write_text(text, encoding="utf-8")
+            lines = []
+            ir.install([path], rules=RULES, inp=lambda _q: "n", out=lines.append, version=V)
+            self.assertTrue(any("edited by hand" in l for l in lines))
+            self.assertTrue(any("my way" in l for l in lines))
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
+
+    def test_crlf_block_hash_still_matches(self):
+        text = ir.merge("notes\r\n", RULES, V)
+        self.assertIn("\r\n", text)
+        self.assertEqual(ir.block_state(text, RULES, V), "current")
+
 
 
 def quiet(*_a, **_k):
@@ -25,7 +103,7 @@ class MergeTests(unittest.TestCase):
         self.assertIn(ir.START, text)
 
     def test_replaces_only_between_markers(self):
-        existing = f"before\n{ir.START}\nold rules\n{ir.END}\nafter\n"
+        existing = f"before\n{OLD_START}\nold rules\n{ir.END}\nafter\n"
         text = ir.merge(existing, RULES)
         self.assertNotIn("old rules", text)
         self.assertTrue(text.startswith("before\n"))

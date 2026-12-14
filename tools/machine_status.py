@@ -115,10 +115,12 @@ def rules_todo(home: Path | None = None) -> Todo | None:
     or when a skill folder that has the skills is missing one or has an old one.
     A file or folder the person said no to isn't checked."""
     rules = install_rules.RULES_FILE.read_text(encoding="utf-8")
+    version = install_rules.checkout_version()
     behind = False
     for path in install_rules.default_targets(home):
-        text = install_rules.read_text(path)
-        if text is not None and install_rules.START in text and install_rules.merge(text, rules) != text:
+        # Only older counts: a block edited by hand was the person's choice,
+        # and the rules step asks about it when they next run it.
+        if install_rules.block_state(install_rules.read_text(path), rules, version) == "older":
             behind = True
     by_root: dict[Path, list[tuple[Path, Path]]] = {}
     for src, dest in install_rules.skill_targets(home):

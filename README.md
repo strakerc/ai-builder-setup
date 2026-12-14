@@ -26,9 +26,9 @@ python machine_setup.py update
 ```
 
 It shows what changed since your version and asks before updating. Then it
-shows any change to the working rules and asks again, and ends with a list of
-anything else on this machine that the new release changed, such as a hook,
-with the exact command for each. Some of those you run yourself in your own
+shows any change to the working rules and asks again, lists anything else
+on this machine that the new release changed, such as a hook, with the exact
+command for each, and offers tools you don't have yet and haven't said no to. Some of those you run yourself in your own
 terminal, because Claude doesn't change its own settings; the list says which.
 See [Staying up to date](#staying-up-to-date) for more.
 
@@ -189,12 +189,32 @@ python machine_setup.py update
    the merge hook. It only lists the ones this machine already has, each with
    its command and who runs it. `update --status` shows just this list, and
    `check` ends with it too.
+4. Offers the tools this machine doesn't have, the same way `fix` does:
+   new ones a release added, and ones you never answered. It goes by what's
+   on the machine now, so something you installed by hand counts. It skips
+   anything you said no to before, in `fix` or here, and names what it
+   skipped. A skipped tool comes back only if its description in the catalog
+   changes. `update --offer` runs just this step, and `update --offer
+   --dry-run` lists the offers without asking.
 
-Run `check` afterwards for any new tools.
+**Changed your mind about a tool you said no to?** Run `fix` (or
+`fix --step NAME`): it offers everything that's missing, whatever you said
+before, and a yes there clears the no. A no is remembered only on the
+machine where you said it, in `~/.ai-builder-setup/state.json`.
 
-**Coming from 1.4.0 or older?** Those releases' `update` doesn't have the
-list in step 3, so after updating once, run
-`python machine_setup.py update --status` to see what's left. From then on
+The line after the working rules' start marker records the release they
+came from and a hash of them, such as
+`<!-- machine-setup:rules:version v1.4.0 sha256:... -->`.
+The rules step uses it to tell older rules (offers the new ones; the same
+rules from an earlier release count as up to date), rules
+edited by hand (says so, shows the difference and asks) and newer rules from
+a newer clone (leaves them alone). A block with no version line counts as
+older, unless the rules already match, in which case the next rules step
+only offers to add the version line.
+
+**Coming from 1.4.0 or older?** Those releases' `update` stops after step 2,
+so once it has updated, run `python machine_setup.py update` again: on the
+latest release it goes straight to steps 3 and 4. From then on
 the session-start hook also says when anything here is older than the
 checkout, such as rules that releases before 1.3.1 didn't refresh.
 
@@ -240,7 +260,8 @@ These apply on both operating systems. Each guide adds its own details.
   refused, the checkout is 1.4.0 or older: ask the user to run plain
   `update` in their own terminal. `--yes` updates the checkout,
   shows the rules change as a dry run (run `rules --yes` after a second yes),
-  and lists anything else to redo. Give the user the commands marked as
+  lists anything else to redo, and lists tools to offer: ask the user about
+  those in chat. Give the user the commands marked as
   theirs; don't run them.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
   apps to install rather than answering a script's prompts yourself. For the
