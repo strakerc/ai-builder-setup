@@ -11,7 +11,7 @@ and a few files both of them use:
 | [`mac/`](mac/README.md) | The Mac guide (zsh, Oh My Zsh, Homebrew). **Untested on a Mac so far.** |
 | [`machine_setup.py`](machine_setup.py) | The cross-OS setup runner (Python 3.12+, standard library only) |
 | [`catalog.toml`](catalog.toml) | Everything the runner checks and installs, with how to detect and install it on each OS |
-| [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
+| [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`skills/`](shared/skills/) (skills installed with the rules), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
 | [`LESSONS.md`](LESSONS.md) | Things that cost time once |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release (see [Staying up to date](#staying-up-to-date)) |
 | [`tests/`](tests/) | Unit tests: `python -m unittest discover -s tests -t .` |
@@ -80,8 +80,13 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 3. **Install the working rules** for Claude Code and Codex
    ([`shared/rules.md`](shared/rules.md)) into `~/.claude/CLAUDE.md` and
    `~/.codex/AGENTS.md`, between marker lines, keeping anything else in
-   those files. It shows the change to each file and asks y/n before
-   writing it, because every repo on the machine reads these files:
+   those files. It also installs the skills in
+   [`shared/skills/`](shared/skills/) for both agents, such as `ship-pr`,
+   which holds the step-by-step merge, CI and deploy procedures the rules
+   point to. The skills go in first; if you decline one, the rules are left
+   as they were, since they rely on it. It shows the change to each file
+   and asks y/n before writing it, because every repo on the machine reads
+   these files:
 
    ```powershell
    python machine_setup.py rules
@@ -89,8 +94,18 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 
 4. **Add Claude Code's permission rules. The person runs this, not Claude.**
    It lets Claude push and install without being refused in auto mode,
-   keeps force pushes behind a prompt, and backs up `~/.claude/settings.json`
-   first. Then start a new Claude session.
+   keeps force pushes and destructive git (`reset --hard`, `clean`,
+   `restore`, `checkout -- <path>`, `branch -D` or `--delete --force`,
+   dropping stashes, `gh repo delete`) behind a prompt you can still approve, and backs up `~/.claude/settings.json` first. Then start
+   a new Claude session.
+
+   These rules match the command as Claude writes it, so an unusual
+   spelling (`git -C . reset --hard`) gets past them, and they don't apply
+   in Codex. For a stricter block, Matt Pocock's `git-guardrails-claude-code`
+   skill adds a hook, but it blocks every `git push` too, which stops the
+   PR flow in these rules. Leave Claude Code's built-in git instructions on
+   (`includeGitInstructions`): turning them off also drops their git safety
+   advice.
 
    ```powershell
    python machine_setup.py permissions
@@ -120,7 +135,7 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    python machine_setup.py merge-hook
    ```
 
-   It backs up the Merging rules; it doesn't replace them. It sees only the
+   It backs up the merge rules in `ship-pr`; it doesn't replace them. It sees only the
    command Claude types, so a script that merges by itself gets past it, and
    it does nothing in Codex. To turn it off, delete its entry under
    `PreToolUse` in `~/.claude/settings.json`.

@@ -115,5 +115,96 @@ class InstallTests(unittest.TestCase):
         self.assertIn("Working rules", ir.RULES_FILE.read_text(encoding="utf-8"))
 
 
+
+class SkillTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.home = root / "home"
+        self.skills = root / "skills"
+        (self.skills / "demo").mkdir(parents=True)
+        (self.skills / "demo" / "SKILL.md").write_text("---\nname: demo\ndescription: x\n---\nbody\n",
+                                                       encoding="utf-8")
+        self.claude = self.home / ".claude" / "skills" / "demo" / "SKILL.md"
+        self.codex = self.home / ".agents" / "skills" / "demo" / "SKILL.md"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def install(self, **kw):
+        return ir.install_skills(self.home, self.skills, out=quiet, **kw)
+
+    def test_installs_for_claude_and_codex(self):
+        self.assertEqual(set(self.install(yes=True)), {self.claude, self.codex})
+        for dest in (self.claude, self.codex):
+            self.assertIn("name: demo", dest.read_text(encoding="utf-8"))
+        self.assertTrue(ir.skills_current(self.home, self.skills))
+        self.assertEqual(self.install(yes=True), [])
+
+    def test_dry_run_and_no_write_nothing(self):
+        self.assertEqual(len(self.install(dry_run=True)), 2)
+        self.assertEqual(self.install(inp=lambda _q: "n"), [])
+        self.assertFalse(self.claude.exists())
+        self.assertFalse(ir.skills_current(self.home, self.skills))
+
+    def test_backs_up_a_changed_skill(self):
+        self.claude.parent.mkdir(parents=True)
+        self.claude.write_text("old\n", encoding="utf-8")
+        self.install(yes=True)
+        backups = list(self.claude.parent.glob("SKILL.md.bak-*"))
+        self.assertEqual([b.read_text(encoding="utf-8") for b in backups], ["old\n"])
+
+    def test_keeps_crlf_of_an_installed_skill(self):
+        self.claude.parent.mkdir(parents=True)
+        crlf = "---\r\nname: demo\r\ndescription: x\r\n---\r\nbody\r\n"
+        with open(self.claude, "w", encoding="utf-8", newline="") as f:
+            f.write(crlf)
+        self.install(yes=True)
+        self.assertEqual(list(self.claude.parent.glob("SKILL.md.bak-*")), [])
+        self.assertEqual(ir.read_text(self.claude), crlf)
+
+    def test_no_skills_in_checkout_is_not_current(self):
+        empty = Path(self.tmp.name) / "none"
+        self.assertFalse(ir.skills_current(self.home, empty))
+        self.assertEqual(ir.install_skills(self.home, empty, yes=True, out=quiet), [])
+
+    def test_leaves_a_skill_that_changed_while_asking(self):
+        self.claude.parent.mkdir(parents=True)
+        self.claude.write_text("old\n", encoding="utf-8")
+
+        def answer(_q):
+            self.claude.write_text("edited meanwhile\n", encoding="utf-8")
+            return "y"
+        self.install(inp=answer)
+        self.assertEqual(self.claude.read_text(encoding="utf-8"), "edited meanwhile\n")
+
+    def test_repo_skills_have_name_and_description(self):
+        sources = [src for src, _ in ir.skill_targets(self.home)]
+        self.assertTrue(sources)
+        for src in sources:
+            head = src.read_text(encoding="utf-8").split("---")[1]
+            self.assertIn(f"name: {src.parent.name}\n", head)
+            self.assertIn("description: ", head)
+
+    def test_rules_point_at_each_skill(self):
+        rules = ir.RULES_FILE.read_text(encoding="utf-8")
+        for src in sorted(ir.SKILLS_DIR.glob("*/SKILL.md")):
+            self.assertIn(f"`{src.parent.name}`", rules)
+
+
+class RulesStepTests(unittest.TestCase):
+    def test_rules_wait_for_the_skills(self):
+        from unittest import mock
+        import machine_setup as ms
+        calls = []
+        with mock.patch.object(ms.install_rules, "install_skills", lambda **_k: calls.append("skills")), \
+                mock.patch.object(ms.install_rules, "skills_current", lambda: False), \
+                mock.patch.object(ms.install_rules, "install", lambda **_k: calls.append("rules")), \
+                mock.patch.object(ms.releases, "record_rules_installed", lambda: calls.append("record")), \
+                mock.patch("builtins.print"):
+            ms.rules_step()
+        self.assertEqual(calls, ["skills"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 """An optional Claude Code hook that checks a PR merge before it runs.
 
-It backs up the Merging rules in shared/rules.md. Before Claude runs
+It backs up the merge rules in shared/skills/ship-pr/SKILL.md. Before Claude runs
 `gh pr merge`, or merges through `gh api repos/<owner>/<repo>/pulls/<n>/merge`,
 it:
 

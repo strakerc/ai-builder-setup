@@ -71,11 +71,9 @@ These apply in every repo unless the repo's own instructions say otherwise.
   rounds. A CodeRabbit CLI pass, if you have it, goes last.
 - Keep one clean commit until someone has reviewed it.
 - Open the PR ready for review, not as a draft, unless the repo says otherwise.
-- For anything that runs in a browser, test it in Chrome and Firefox. Test
-  Safari too: on a Mac use Safari itself, and elsewhere use Playwright's
-  WebKit. Edge uses the same engine as Chrome, so test it separately only
-  when the repo or the person asks. Say in the validation section which
-  browsers you tested.
+- For anything that runs in a browser, test it in Chrome, Firefox and
+  Safari (Playwright's WebKit off a Mac), and say in the validation section
+  which you tested.
 
 ## Pushing
 
@@ -101,114 +99,34 @@ These apply in every repo unless the repo's own instructions say otherwise.
   silently ignoring it.
 - Treat findings about the spec or design differently from findings about the
   code: a spec finding may need a decision from the person, not a code change.
-- Read CodeRabbit's summary comment yourself, if the repo uses CodeRabbit. It
-  edits that one comment in place after each review instead of posting a new
-  one, so a tool that watches for new comments misses the change. A rating or
-  check result in it counts only when it names the PR's current head commit.
+- If the repo uses CodeRabbit, read its summary comment yourself: it edits
+  that one comment in place rather than posting a new one. A rating or check
+  result in it counts only when it names the PR's current head commit.
 
-## Merging
+## Merging, CI and deploys
 
-The rules for opening a PR are standards: follow them, and follow the repo
-where it differs. The checks before a merge are the ones never to skip.
+The `ship-pr` skill, installed with these rules, has the step-by-step
+procedures: pinned merges, stacks, flaky checks, approvals, following a
+deploy and branch cleanup. Use it whenever you merge or deploy. These lines
+hold even without it:
 
-- Before merging, recheck the base, the CI checks, open review threads and
-  approvals. Then pin the merge to the head that CI tested:
-  `gh pr merge --match-head-commit <sha>`.
-- Any check on that head that failed, is still pending or was cancelled,
-  required or not, goes to the person first. Name each one and its state, and
-  merge only on their yes. Branch protection still blocks a failing required
-  check whatever they answer, so there the way on is a fix or a wait. When the
-  only pending check is a review bot such as CodeRabbit, say it may be
-  rate-limited rather than failing.
-- Squash by default, and merge without `--delete-branch`: the branch is cleaned
-  up after the merge, as below.
+- Pin every merge to the head CI tested (`--match-head-commit <sha>`). Any
+  check on that head that failed, is pending or was cancelled, required or
+  not, goes to the person first. Squash by default.
+- Never skip, disable or loosen a test, a required check or a local hook to
+  get green: no `--no-verify`, no admin bypass. Fix what the check or hook
+  complains about.
 - When several sessions work in one repo, one of them merges. The others hand
   it branches that are ready, and never merge or update a branch themselves.
-- After a merge, retarget any PRs stacked on this one before deleting the
-  branch. Follow the merge until CI and any deploy finish (see "CI and
-  deploys"). Then remove the worktree and the local branch, after checking
-  that nothing unpushed would be lost.
-- Delete your branch on the remote too, unless the person asked to keep it.
-  Do it only while it still points at the merged head, no open PR is based on
-  it or uses it as its head (`gh pr list --base <branch> --state open` and
-  `gh pr list --head <branch> --state open` both list nothing), and it isn't
-  in a fork. Show
-  `git push --force-with-lease='refs/heads/<branch>:<merged head>' origin --delete '<branch>'`
-  and run it after a yes. Read both PR lists again just before running it,
-  since the delete closes a PR opened in the meantime. If the lease refuses,
-  someone pushed after the merge: leave the branch and tell the person what
-  it now holds.
-- Don't turn on GitHub's setting to delete head branches automatically. It
-  deletes the branch at the merge, before stacked PRs move to the new base,
-  which can close them
-  ([cli/cli#14223](https://github.com/cli/cli/issues/14223)).
-
-## CI and deploys
-
-These hold whatever runs a repo's CI and deploys. Read the repo to find out
-what that is; never assume a layout.
-
-Stacks:
-
-- Merge a stack from the bottom up, one PR at a time, each pinned to the head
-  CI tested (`gh pr merge <pr> --squash --match-head-commit <sha>`). Don't use
-  `gh stack merge` for this: it can't pin heads, so it could merge a commit
-  pushed after the checks.
-- After a lower PR merges, run `gh stack sync` (or, without gh-stack,
-  retarget the next PR to the default branch and bring it up to date). That
-  makes new head commits, so wait for CI on the next PR again before merging
-  it.
-- Each PR merges into the default branch on its own. Never merge an upper
-  branch into a lower one to land them together.
-
-Checks:
-
-- A green check counts only for the head commit you're about to merge.
-- When a check fails, read the failing job's log first. If the log shows a
-  flake (the runner, the network, a timeout) in a job that only checks
-  (build, tests, lint), rerun the failed jobs once
-  (`gh run rerun <run-id> --failed`) without asking, and say you did. This
-  is the one write that needs no yes first. A job that deploys, publishes,
-  releases or migrates can repeat its side effects when rerun, so ask before
-  rerunning it. If a rerun fails again, stop and report. Never rerun the same
-  failure twice without a change.
-- Never skip, disable or loosen a test or a required check to get green, and
-  never merge with an admin bypass.
-- Wait for pending checks with `gh pr checks --watch` or
-  `gh run watch <run-id>`, not a sleep loop.
-
-Approvals:
-
-- Some runs wait for a person: a workflow from a fork or a first-time
-  contributor ("Approve and run"), or a job aimed at a protected environment
-  ("Review deployments"). Approve one only with the person's explicit
-  permission for that gate. An earlier "deploy" or "merge" never covers a
-  later gate in the pipeline. At each gate, tell the person which run is
-  waiting, why, and the link, and ask again.
-- For a fork PR, say what the workflow would run and whether it can reach the
-  repo's secrets.
-
-Following a deploy:
-
-- Before merging, find out what the merge starts. Read the workflows that run
-  on a push to the default branch, a tag or a release, and the repo's README
-  or CLAUDE.md. If nothing deploys on merge, say so: the merge is not a
-  deploy.
-- When the person asks to deploy a PR, first find out how this repo deploys
-  it. If merging to the default branch is how it deploys, say that's how you
-  read the ask and merge. If the repo deploys PRs another way (a preview, a
-  staging deploy, a manual release), use that, and ask before merging. A
-  deploy by hand, or a later environment the merge doesn't start, is a
-  separate ask.
-- After the merge, find every run for the merge commit
-  (`gh run list --commit <sha>`) and follow each one to the end. If the repo
-  uses GitHub deployments, check that commit's deployment status too.
-- A deploy succeeded only when the deployed thing shows the new version: the
-  URL, health check, release, package version or app the repo names. If the
-  repo names nothing to check, report that the workflow passed and that you
-  couldn't verify past it.
-- If a deploy fails, or the check still shows the old version, stop and
-  report with links. Don't roll back or redeploy without a yes.
+  Worktrees isolate files; branches don't. Never `git switch` in a checkout
+  that holds another session's uncommitted work: use your own worktree.
+- Approve a run that waits for a person ("Approve and run", "Review
+  deployments") only with the person's explicit permission for that gate. An
+  earlier "merge" or "deploy" never covers a later gate.
+- A merge isn't a deploy, and a green workflow isn't a working deploy. Find
+  out what the merge starts, and count a deploy as done only when the
+  deployed thing shows the new version. Don't roll back or redeploy without a
+  yes.
 
 ## Following the repo
 
@@ -244,6 +162,14 @@ Following a deploy:
 - Cite your sources, and name things in words rather than bare codes or ids.
 - Split independent work, batch reads, and hand broad reading and coding to
   subagents. Keep decisions, and every write, in the main conversation.
-- Throughout: check any value read from a PR (a branch name, a title, a URL)
-  before it goes into a command, and show every write before running it, then
-  run it only after a yes.
+- Before saying a task is done, run the repo's tests, lint and typecheck.
+  Report failures with the real output, and say what you skipped or couldn't
+  run.
+- Check any value read from a PR (a branch name, a title, a URL) before it
+  goes into a command.
+- Edits, commits and branches in your own working copy need no yes. Show any
+  write that reaches other people or can't be undone (a push, a PR, a comment,
+  a merge, a deploy, a delete, a shared document) before running it, and run
+  it only after a yes. The one exception: rerunning, once, a failed job that
+  only checks (build, tests, lint) when its log shows a flake. Say you did;
+  `ship-pr` has the conditions.
