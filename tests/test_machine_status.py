@@ -99,6 +99,27 @@ class StatusTests(unittest.TestCase):
         self.assertEqual([t.name for t in todos], ["hook"])
         self.assertEqual(todos[0].after, "")
 
+    def test_hook_with_backslashes_or_other_case_is_current(self):
+        script = (ms.REPO / "machine_setup.py").as_posix()
+        command = f'"C:\\Python313\\python.exe" "{script.replace("/", chr(92))}" update --notify'
+        self.assertTrue(ms._runs(command, ms.REPO / "machine_setup.py"))
+        self.assertFalse(ms._runs(command.replace("machine_setup", "other"), ms.REPO / "machine_setup.py"))
+
+    def test_codex_hook_alone_is_checked(self):
+        codex, _ = sh.merge({}, f"'{PY}' '/old/machine_setup.py' update --notify",
+                            {"commandWindows": "& 'py' '/old/machine_setup.py' update --notify"})
+        self.write_json(self.home / ".codex" / "hooks.json", codex)
+        todos = ms.todos(self.home)
+        self.assertEqual([t.name for t in todos], ["hook"])
+        self.assertIn("Codex", todos[0].what)
+        self.assertNotIn("Claude Code", todos[0].what)
+
+    def test_codex_hook_missing_windows_command_is_listed(self):
+        self.claude_hook()
+        codex, _ = sh.merge({}, sh.hook_command(python=PY))
+        self.write_json(self.home / ".codex" / "hooks.json", codex)
+        self.assertEqual(self.names(), ["hook"])
+
     # ------------------------------------------------------------ merge hook
 
     def test_merge_hook_current(self):
@@ -136,6 +157,24 @@ class StatusTests(unittest.TestCase):
         self.assertEqual([t.name for t in todos], ["permissions"])
         self.assertTrue(todos[0].person)
 
+    def test_one_hand_added_permission_is_not_the_bundle(self):
+        self.write_json(self.settings_path, {"permissions": {"allow": [cp.wanted_rules()["allow"][0]]}})
+        self.assertEqual(self.names(), [])
+
+    def test_damaged_rules_file_does_not_hide_other_findings(self):
+        path = ir.default_targets(self.home)[1]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{ir.START}\nno end marker\n", encoding="utf-8")
+        settings, _ = mh.merge({}, f"'{PY}' '/old/tools/merge_hook.py' {mh.OWNER_MARK}")
+        self.write_json(self.settings_path, settings)
+        self.assertIn("merge-hook", self.names())
+
+    def test_installed_skills_alone_count_as_set_up(self):
+        ir.install_skills(home=self.home, yes=True, out=quiet)
+        skill = next(self.home.glob(".claude/skills/*/SKILL.md"))
+        skill.write_text("old\n", encoding="utf-8")
+        self.assertEqual(self.names(), ["rules"])
+
     def test_broken_settings_file_is_skipped(self):
         self.settings_path.parent.mkdir(parents=True)
         self.settings_path.write_text("{not json", encoding="utf-8")
@@ -163,7 +202,7 @@ class StatusTests(unittest.TestCase):
     def test_one_line_names_each_step(self):
         line = ms.one_line([ms.Todo("rules", "w", "c", False), ms.Todo("hook", "w", "c", True)], Path("/repo"))
         self.assertIn("rules, hook", line)
-        self.assertIn("machine_setup.py update", line)
+        self.assertIn("machine_setup.py update --status", line)
         self.assertNotIn("\n", line)
 
 

@@ -131,7 +131,7 @@ class RepoTests(unittest.TestCase):
             calls.append(cmd[2:])
             return Done()
 
-        code = rel.update(self.repo, yes=True, inp=lambda q: asked.append(q) or "n", out=lines.append,
+        code = rel.update(self.repo, yes=True, to="v1.1.0", inp=lambda q: asked.append(q) or "n", out=lines.append,
                           install_rules=lambda: rel.run_new_rules_step(self.repo, quiet, fake_run, dry_run=True),
                           show_status=lambda: rel.run_new_status(self.repo, quiet, fake_run))
         self.assertEqual(code, 0)
@@ -139,6 +139,42 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
         self.assertEqual(calls, [["rules", "--dry-run"], ["update", "--status"]])
         self.assertTrue(any("rules --yes" in l for l in lines))
+
+    def test_update_yes_needs_the_approved_version(self):
+        lines = []
+        code = rel.update(self.repo, yes=True, out=lines.append, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual(rel.local_version(self.repo), (1, 0, 0))
+        self.assertTrue(any("--to" in l for l in lines))
+
+    def test_update_to_installs_the_approved_release_not_a_newer_one(self):
+        self.commit(self.origin, "1.2.0", CHANGELOG)
+        git(self.origin, "tag", "v1.2.0")
+        code = rel.update(self.repo, yes=True, to="v1.1.0", out=quiet, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 0)
+        self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
+
+    def test_update_to_unknown_release_changes_nothing(self):
+        code = rel.update(self.repo, yes=True, to="v9.9.9", out=quiet, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual(rel.local_version(self.repo), (1, 0, 0))
+
+    def test_dry_run_prints_the_pinned_command(self):
+        lines = []
+        rel.update(self.repo, dry_run=True, out=lines.append)
+        self.assertTrue(any("update --yes --to v1.1.0" in l for l in lines))
+
+    def test_update_refuses_to_overwrite_ignored_files(self):
+        (self.origin / "extra.md").write_text("from the release")
+        self.commit(self.origin, "1.2.0", CHANGELOG)
+        git(self.origin, "tag", "v1.2.0")
+        (self.repo / ".git" / "info" / "exclude").write_text("extra.md\n")
+        (self.repo / "extra.md").write_text("mine")
+        lines = []
+        code = rel.update(self.repo, inp=lambda _q: "y", out=lines.append, install_rules=quiet, show_status=quiet)
+        self.assertEqual(code, 1)
+        self.assertEqual((self.repo / "extra.md").read_text(), "mine")
+        self.assertTrue(any("extra.md" in l for l in lines))
 
     def test_update_on_latest_still_lists_what_is_behind(self):
         git(self.repo, "pull", "-q", "--ff-only")

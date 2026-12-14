@@ -617,6 +617,7 @@ def main(argv: list[str] | None = None) -> int:
     u = sub.add_parser("update", parents=[common], help="show what's new, ask, then update this checkout")
     u.add_argument("--notify", action="store_true", help="only print one line if a newer release is out")
     u.add_argument("--yes", action="store_true", help="update without asking (after a --dry-run was approved)")
+    u.add_argument("--to", metavar="VERSION", help="update to this release (vX.Y.Z), not the newest")
     u.add_argument("--status", action="store_true",
                    help="only list what on this machine is older than this checkout")
     h = sub.add_parser("hook", parents=[common],
@@ -638,7 +639,7 @@ def main(argv: list[str] | None = None) -> int:
     if command == "update" and getattr(args, "status", False):
         return releases.status()
     if command == "update":
-        return releases.update(dry_run=args.dry_run, yes=getattr(args, "yes", False))
+        return releases.update(dry_run=args.dry_run, yes=getattr(args, "yes", False), to=getattr(args, "to", None))
     if command in ("permissions", "hook", "merge-hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
         print(f"Refusing to write the {command} step from inside Claude Code: Claude doesn't change its own")
         print("settings. Run this yourself in your own terminal (--dry-run is fine from Claude).")

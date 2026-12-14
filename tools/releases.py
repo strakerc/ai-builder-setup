@@ -20,6 +20,7 @@ last check ran) lives in ~/.ai-builder-setup/state.json.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -85,8 +86,12 @@ def record_rules_installed(home: Path | None = None, repo: Path = REPO) -> None:
 
 def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess | None:
     try:
+        # No sign-in prompts and no stdin: a prompt would hold the session-start
+        # hook open past its timeout. A public repo's fetch never needs one.
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=timeout)
+                              encoding="utf-8", errors="replace", timeout=timeout,
+                              stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -133,6 +138,15 @@ def worktree_clean(repo: Path = REPO) -> bool:
     return bool(r and r.returncode == 0 and not r.stdout.strip())
 
 
+def ignored_files_in_the_way(target: str, repo: Path = REPO) -> list[str]:
+    """Ignored files here that the release would start tracking, which a fast-forward overwrites."""
+    changed = git(repo, "diff", "--name-only", "HEAD", target)
+    ignored = git(repo, "ls-files", "--others", "--ignored", "--exclude-standard")
+    if not changed or changed.returncode != 0 or not ignored or ignored.returncode != 0:
+        return []
+    return sorted(set(changed.stdout.splitlines()) & set(ignored.stdout.splitlines()))
+
+
 def current_branch(repo: Path = REPO) -> str:
     r = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     return r.stdout.strip() if r and r.returncode == 0 else ""
@@ -167,7 +181,7 @@ def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None
     have, latest = local_version(repo), latest_tag(repo)
     if have and latest and latest > have:
         out(f"Straker's AI builder setup {fmt(latest)} is out (this machine has {fmt(have)}). "
-            f"To see what changed and update, run: python machine_setup.py update  (in {repo}). "
+            f"To see what changed and update, run: {machine_status.PY} machine_setup.py update  (in {repo}). "
             f"Claude: run it with --dry-run, show the person the notes, and run update --yes "
             f"only after they say yes.")
         return 0
@@ -208,13 +222,23 @@ def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
 
 
 def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=input, out=print,
-           install_rules=None, show_status=None, home: Path | None = None) -> int:
+           install_rules=None, show_status=None, home: Path | None = None, to: str | None = None) -> int:
     """Show what's new since this checkout's version, ask, then fast-forward to it.
 
     Then the rules step and the list of anything else on this machine that's
     behind. With yes (Claude, after the person said yes to a dry run) it doesn't
     ask about the update, and runs the rules step as a dry run, since the rules
-    change needs its own yes."""
+    change needs its own yes. yes needs `to`, the version the dry run showed,
+    so a release published after the person's yes isn't installed unseen."""
+    py = machine_status.PY
+    pinned = parse(to) if to else None
+    if to and pinned is None:
+        out(f"'{to}' isn't a version like v1.4.0. Nothing was changed.")
+        return 1
+    if yes and pinned is None and not dry_run:
+        out("update --yes needs the version the person said yes to, as --to vX.Y.Z (the dry run")
+        out("prints it). Nothing was changed.")
+        return 1
     have = local_version(repo)
     out(f"This checkout is {fmt(have) if have else 'unversioned'}. Checking GitHub for releases...")
     if not fetch_tags(repo):
@@ -224,6 +248,12 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
     if latest is None:
         out("No releases have been published yet. Nothing to update.")
         return 0
+    if pinned is not None:
+        found = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{fmt(pinned)}^{{commit}}")
+        if not found or found.returncode != 0:
+            out(f"There's no release {fmt(pinned)}. Nothing was changed.")
+            return 1
+        latest = pinned
     if have is not None and latest <= have:
         out(f"You're on the latest release ({fmt(have)}).")
         out("")
@@ -243,10 +273,18 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
     if branch != "main":
         out(f"This checkout is on '{branch}', not main, so it wasn't updated. Switch to main first.")
         return 1
+    in_the_way = ignored_files_in_the_way(fmt(latest), repo)
+    if in_the_way:
+        out(f"{fmt(latest)} adds files you have here as ignored files, and updating would overwrite them:")
+        for f in in_the_way:
+            out(f"  {f}")
+        out("Move them somewhere else, then run update again. Nothing was changed.")
+        return 1
     if dry_run:
         out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules")
         out("and list anything else on this machine to redo.")
-        out("Claude: show the person these notes, and after their yes run: python machine_setup.py update --yes")
+        out(f"Claude: show the person these notes, and after their yes run: "
+            f"{py} machine_setup.py update --yes --to {fmt(latest)}")
         return 0
 
     from tools.install_rules import ask_yes_no  # same y/n prompt as the rules step
@@ -269,9 +307,9 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
     # running them in-process would skip anything the new release added.
     (install_rules or (lambda: run_new_rules_step(repo, out, dry_run=yes)))()
     if yes:
-        out("Claude: show the person this change, and after their yes run: python machine_setup.py rules --yes")
+        out(f"Claude: show the person this change, and after their yes run: {py} machine_setup.py rules --yes")
     out("")
     (show_status or (lambda: run_new_status(repo, out)))()
     out("")
-    out("New tools, if any, show up in: python machine_setup.py check")
+    out(f"New tools, if any, show up in: {py} machine_setup.py check")
     return 0

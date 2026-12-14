@@ -181,7 +181,7 @@ python machine_setup.py update
 
 1. Shows what changed since your version and asks before it moves this
    checkout to the new release. `update --dry-run` shows the notes and
-   changes nothing.
+   changes nothing but the list of release tags git keeps.
 2. Runs the rules step, which shows any change to the working rules and
    skills and asks again.
 3. Lists anything else on this machine that's now older than the checkout:
@@ -192,9 +192,11 @@ python machine_setup.py update
 
 Run `check` afterwards for any new tools.
 
-If you're on a release older than 1.3.1, run `python machine_setup.py rules`
-once after updating: those releases ran the old rules step. The session-start
-hook also says when the rules here are older than the checkout.
+**Coming from 1.4.0 or older?** Those releases' `update` doesn't have the
+list in step 3, so after updating once, run
+`python machine_setup.py update --status` to see what's left. From then on
+the session-start hook also says when anything here is older than the
+checkout, such as rules that releases before 1.3.1 didn't refresh.
 
 Releases are made by [release-please](https://github.com/googleapis/release-please):
 each merge to `main` with a Conventional Commit message (`feat: ...`,
@@ -233,7 +235,10 @@ These apply on both operating systems. Each guide adds its own details.
   identity step during onboarding, not later when a push fails.
 - **Updating.** When the session-start hook says a new release is out, run
   `python machine_setup.py update --dry-run`, show the user the notes, and
-  run `update --yes` only after they say yes. That updates the checkout,
+  run the `update --yes --to vX.Y.Z` line it prints only after they say yes,
+  so a release published in between isn't installed unseen. If `--yes` is
+  refused, the checkout is 1.4.0 or older: ask the user to run plain
+  `update` in their own terminal. `--yes` updates the checkout,
   shows the rules change as a dry run (run `rules --yes` after a second yes),
   and lists anything else to redo. Give the user the commands marked as
   theirs; don't run them.
