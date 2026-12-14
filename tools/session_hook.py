@@ -137,5 +137,6 @@ def apply_codex(path: Path | None = None, dry_run: bool = False, yes: bool = Fal
     if not claude_permissions.write(path, new, out=lambda m: out(m.replace("Claude session", "Codex session")),
                                     expected=current):
         return False
-    out("Codex skips new hooks until you trust them: start Codex, type /hooks and trust this one.")
+    out("Codex skips new hooks until you trust them: run `codex` in a terminal (the Codex CLI, not the")
+    out("ChatGPT or Codex desktop app), type /hooks and trust this one.")
     return True

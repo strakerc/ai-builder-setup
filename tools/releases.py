@@ -7,8 +7,11 @@ adds a section to CHANGELOG.md.
 This module tells people who already ran the setup that there's something new:
 
   python machine_setup.py update            show what changed, ask, then update
-  python machine_setup.py update --notify   one line if a newer release is out
-                                            (for the Claude Code session-start hook)
+  python machine_setup.py update --yes      update without asking (for Claude, after
+                                            the person said yes to a --dry-run)
+  python machine_setup.py update --notify   one line if a newer release is out, or if
+                                            this machine is behind its checkout
+                                            (for the session-start hooks)
 
 The setup's state (the version whose rules were last installed, and when the
 last check ran) lives in ~/.ai-builder-setup/state.json.
@@ -22,6 +25,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from tools import machine_status
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO / "version.txt"
@@ -136,8 +141,10 @@ def current_branch(repo: Path = REPO) -> str:
 # ---------------------------------------------------------------- commands
 
 def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None,
-           out=print, dry_run: bool = False, fetch=None) -> int:
-    """Print one line when a newer release is out. Quiet otherwise; never fails.
+           out=print, dry_run: bool = False, fetch=None, status=None) -> int:
+    """Print one line when a newer release is out, or else when something this
+    machine set up (rules, hooks, permissions) is older than the checkout.
+    Quiet otherwise; never fails.
 
     Tries GitHub at most once a day, whether or not the try works, so an
     offline machine doesn't wait on a fetch at every session start. A dry run
@@ -160,14 +167,24 @@ def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None
     have, latest = local_version(repo), latest_tag(repo)
     if have and latest and latest > have:
         out(f"Straker's AI builder setup {fmt(latest)} is out (this machine has {fmt(have)}). "
-            f"To see what changed and update, run: python machine_setup.py update  (in {repo})")
+            f"To see what changed and update, run: python machine_setup.py update  (in {repo}). "
+            f"Claude: run it with --dry-run, show the person the notes, and run update --yes "
+            f"only after they say yes.")
+        return 0
+    try:
+        behind = (status or machine_status.todos)(home)
+    except Exception:   # a session start must never fail over this
+        behind = []
+    if behind:
+        out(machine_status.one_line(behind, repo))
     return 0
 
 
-def run_new_rules_step(repo: Path = REPO, out=print, run=subprocess.run) -> int:
+def run_new_rules_step(repo: Path = REPO, out=print, run=subprocess.run, dry_run: bool = False) -> int:
     """Run `machine_setup.py rules` from the checkout as it is now on disk."""
     try:
-        r = run([sys.executable, str(repo / "machine_setup.py"), "rules"], cwd=str(repo))
+        r = run([sys.executable, str(repo / "machine_setup.py"), "rules", *(["--dry-run"] if dry_run else [])],
+                cwd=str(repo))
     except OSError as e:
         out(f"Couldn't start the rules step ({e}). Run it yourself: python machine_setup.py rules")
         return 1
@@ -176,9 +193,28 @@ def run_new_rules_step(repo: Path = REPO, out=print, run=subprocess.run) -> int:
     return r.returncode
 
 
-def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
-           install_rules=None) -> int:
-    """Show what's new since this checkout's version, ask, then fast-forward to it."""
+def run_new_status(repo: Path = REPO, out=print, run=subprocess.run) -> int:
+    """List what's behind on this machine, using the code just pulled (it may check more)."""
+    try:
+        return run([sys.executable, str(repo / "machine_setup.py"), "update", "--status"], cwd=str(repo)).returncode
+    except OSError as e:
+        out(f"Couldn't list what's left to do ({e}). Run: python machine_setup.py check")
+        return 1
+
+
+def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
+    machine_status.report(machine_status.todos(home), repo, out)
+    return 0
+
+
+def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=input, out=print,
+           install_rules=None, show_status=None, home: Path | None = None) -> int:
+    """Show what's new since this checkout's version, ask, then fast-forward to it.
+
+    Then the rules step and the list of anything else on this machine that's
+    behind. With yes (Claude, after the person said yes to a dry run) it doesn't
+    ask about the update, and runs the rules step as a dry run, since the rules
+    change needs its own yes."""
     have = local_version(repo)
     out(f"This checkout is {fmt(have) if have else 'unversioned'}. Checking GitHub for releases...")
     if not fetch_tags(repo):
@@ -190,7 +226,8 @@ def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
         return 0
     if have is not None and latest <= have:
         out(f"You're on the latest release ({fmt(have)}).")
-        return 0
+        out("")
+        return status(repo, home, out) if show_status is None else show_status()
 
     notes = notes_between(changelog_at(latest, repo), have, latest)
     out("")
@@ -207,11 +244,13 @@ def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
         out(f"This checkout is on '{branch}', not main, so it wasn't updated. Switch to main first.")
         return 1
     if dry_run:
-        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules.")
+        out(f"Dry run: would fast-forward main to {fmt(latest)}, then offer to refresh the rules")
+        out("and list anything else on this machine to redo.")
+        out("Claude: show the person these notes, and after their yes run: python machine_setup.py update --yes")
         return 0
 
     from tools.install_rules import ask_yes_no  # same y/n prompt as the rules step
-    if not ask_yes_no(f"Update this checkout to {fmt(latest)}?", inp, out):
+    if not yes and not ask_yes_no(f"Update this checkout to {fmt(latest)}?", inp, out):
         out("Left it as it was. Run update again any time.")
         return 0
     r = git(repo, "merge", "--ff-only", fmt(latest))
@@ -221,11 +260,18 @@ def update(repo: Path = REPO, dry_run: bool = False, inp=input, out=print,
         return 1
     out(f"Updated to {fmt(latest)}.")
     out("")
-    out("The working rules may have changed. Here's the rules step, which asks before writing:")
-    # Run the rules step from the files just pulled, in a new process. This
-    # process still has the old version's code loaded, so calling the step
-    # in-process would skip anything the new release added to it.
-    (install_rules or (lambda: run_new_rules_step(repo, out)))()
+    if yes:
+        out("The working rules may have changed. Here's the change, as a dry run:")
+    else:
+        out("The working rules may have changed. Here's the rules step, which asks before writing:")
+    # Run the rules step and the status list from the files just pulled, in new
+    # processes. This process still has the old version's code loaded, so
+    # running them in-process would skip anything the new release added.
+    (install_rules or (lambda: run_new_rules_step(repo, out, dry_run=yes)))()
+    if yes:
+        out("Claude: show the person this change, and after their yes run: python machine_setup.py rules --yes")
+    out("")
+    (show_status or (lambda: run_new_status(repo, out)))()
     out("")
     out("New tools, if any, show up in: python machine_setup.py check")
     return 0

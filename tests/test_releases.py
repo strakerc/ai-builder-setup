@@ -115,11 +115,58 @@ class RepoTests(unittest.TestCase):
     def test_update_shows_notes_asks_and_fast_forwards(self):
         lines, ran = [], []
         code = rel.update(self.repo, inp=lambda _q: "y", out=lines.append,
-                          install_rules=lambda: ran.append(True))
+                          install_rules=lambda: ran.append("rules"), show_status=lambda: ran.append("status"))
         self.assertEqual(code, 0)
         self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
         self.assertTrue(any("* one" in l for l in lines))
+        self.assertEqual(ran, ["rules", "status"])
+
+    def test_update_yes_does_not_ask_and_dry_runs_the_rules(self):
+        asked, calls, lines = [], [], []
+
+        class Done:
+            returncode = 0
+
+        def fake_run(cmd, cwd=None):
+            calls.append(cmd[2:])
+            return Done()
+
+        code = rel.update(self.repo, yes=True, inp=lambda q: asked.append(q) or "n", out=lines.append,
+                          install_rules=lambda: rel.run_new_rules_step(self.repo, quiet, fake_run, dry_run=True),
+                          show_status=lambda: rel.run_new_status(self.repo, quiet, fake_run))
+        self.assertEqual(code, 0)
+        self.assertEqual(asked, [])
+        self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
+        self.assertEqual(calls, [["rules", "--dry-run"], ["update", "--status"]])
+        self.assertTrue(any("rules --yes" in l for l in lines))
+
+    def test_update_on_latest_still_lists_what_is_behind(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        ran = []
+        code = rel.update(self.repo, inp=lambda _q: "y", out=quiet, show_status=lambda: ran.append(True) or 0)
+        self.assertEqual(code, 0)
         self.assertEqual(ran, [True])
+
+    def test_notify_names_what_is_behind_when_current(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        lines = []
+        rel.notify(self.repo, self.home, now=1e9, out=lines.append,
+                   status=lambda _h: [rel.machine_status.Todo("rules", "w", "c", False)])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("(rules)", lines[0])
+
+    def test_notify_release_line_wins_over_status(self):
+        lines = []
+        rel.notify(self.repo, self.home, now=1e9, out=lines.append,
+                   status=lambda _h: [rel.machine_status.Todo("rules", "w", "c", False)])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("v1.1.0", lines[0])
+
+    def test_notify_never_fails_on_status_error(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        def boom(_h):
+            raise RuntimeError("x")
+        self.assertEqual(rel.notify(self.repo, self.home, now=1e9, out=quiet, status=boom), 0)
 
     def test_rules_step_runs_new_code_from_disk(self):
         calls = []
@@ -134,6 +181,8 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(rel.run_new_rules_step(self.repo, out=quiet, run=fake_run), 0)
         cmd, cwd = calls[0]
         self.assertEqual(cmd[1:], [str(self.repo / "machine_setup.py"), "rules"])
+        rel.run_new_rules_step(self.repo, out=quiet, run=fake_run, dry_run=True)
+        self.assertEqual(calls[1][0][2:], ["rules", "--dry-run"])
         self.assertEqual(cwd, str(self.repo))
 
     def test_rules_step_failure_is_reported(self):
