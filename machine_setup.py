@@ -633,7 +633,7 @@ def main(argv: list[str] | None = None) -> int:
         rules_step(dry_run=args.dry_run, yes=getattr(args, "yes", False))
         return 0
     if command == "update":
-        return releases.update(dry_run=args.dry_run, install_rules=rules_step)
+        return releases.update(dry_run=args.dry_run)
     if command in ("permissions", "hook", "merge-hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
         print(f"Refusing to write the {command} step from inside Claude Code: Claude doesn't change its own")
         print("settings. Run this yourself in your own terminal (--dry-run is fine from Claude).")
