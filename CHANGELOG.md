@@ -5,6 +5,19 @@ release-please from the Conventional Commit messages on main; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.3.0](https://github.com/strakerc/ai-builder-setup/compare/v1.2.1...v1.3.0) (2026-12-14)
+
+
+### Features
+
+* **hook:** add the update check to Codex too ([#16](https://github.com/strakerc/ai-builder-setup/issues/16)) ([89f5338](https://github.com/strakerc/ai-builder-setup/commit/89f533824222bdbae636840cc4452037ad9a7c1c))
+* **rules:** slim the working rules and add a ship-pr skill ([#14](https://github.com/strakerc/ai-builder-setup/issues/14)) ([a46202c](https://github.com/strakerc/ai-builder-setup/commit/a46202cc25f236e934c7b2f9d58158a748158ea2))
+
+
+### Bug Fixes
+
+* **catalog:** detect Windows desktop apps and use current plugin and skill names ([#15](https://github.com/strakerc/ai-builder-setup/issues/15)) ([58372ca](https://github.com/strakerc/ai-builder-setup/commit/58372ca5d259adf3d76436b925892e995687e30f))
+
 ## [1.2.1](https://github.com/strakerc/ai-builder-setup/compare/v1.2.0...v1.2.1) (2026-12-13)
 
 
