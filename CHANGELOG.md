@@ -5,6 +5,18 @@ release-please from the Conventional Commit messages on main; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.3.2](https://github.com/strakerc/ai-builder-setup/compare/v1.3.1...v1.3.2) (2026-12-14)
+
+
+### ci
+
+* **release:** release docs and rules changes ([#21](https://github.com/strakerc/ai-builder-setup/issues/21)) ([4ca15d1](https://github.com/strakerc/ai-builder-setup/commit/4ca15d15f9d8ec35b48cec9510cf386d645877d7))
+
+
+### Documentation
+
+* add a PR template and rename its first two sections ([#20](https://github.com/strakerc/ai-builder-setup/issues/20)) ([7d86362](https://github.com/strakerc/ai-builder-setup/commit/7d863629e4b53d5aee2150568cc9817cd9a8063d))
+
 ## [1.3.1](https://github.com/strakerc/ai-builder-setup/compare/v1.3.0...v1.3.1) (2026-12-14)
 
 
