@@ -111,15 +111,19 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    python machine_setup.py permissions
    ```
 
-5. **Optional: hear about new releases when a Claude session starts.**
+5. **Optional: hear about new releases when a Claude or Codex session starts.**
    Ask first; skip it if the person doesn't want it. **The person runs
-   this, not Claude**, because it writes `~/.claude/settings.json`. It adds
-   a session-start hook that prints one line when a newer release is out
-   (checking GitHub at most once a day) and nothing otherwise:
+   this, not Claude**, because it writes `~/.claude/settings.json` and, if
+   Codex is set up, `~/.codex/hooks.json`. It adds a session-start hook that
+   prints one line when a newer release is out (checking GitHub at most once
+   a day) and nothing otherwise:
 
    ```powershell
    python machine_setup.py hook
    ```
+
+   Codex skips a new hook until you trust it: start Codex, type `/hooks`
+   and trust the update check.
 
 6. **Optional: check each PR merge before it runs.** Ask first; skip it if
    the person doesn't want it. **The person runs this, not Claude**, because
@@ -147,7 +151,7 @@ Every step takes `--dry-run`, and every step is safe to run again.
 This setup is released with version numbers. Each release has a section in
 [`CHANGELOG.md`](CHANGELOG.md), and [the releases page](https://github.com/strakerc/ai-builder-setup/releases)
 lists them. You'll hear about a new one three ways: `check` ends with a line
-about it, the session-start hook (step 5) tells Claude, or you can look
+about it, the session-start hook (step 5) tells Claude or Codex, or you can look
 yourself:
 
 ```powershell
