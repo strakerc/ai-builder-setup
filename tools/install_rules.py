@@ -3,9 +3,16 @@
 The rules go between two marker lines, so everything else in the file is left
 alone and running it again only replaces what's between the markers:
 
-    <!-- machine-setup:rules:start -->
+    <!-- machine-setup:rules:start v1.4.0 sha256:<hash of the rules> -->
     ...rules...
     <!-- machine-setup:rules:end -->
+
+The start marker says which release the rules came from and holds a hash of
+them, so the file itself says what it has, whatever state.json says:
+- an older version (or an old marker with none) is offered the new rules;
+- the same version with a different hash was edited by hand: the step says
+  so, shows the difference and asks;
+- a newer version (from a newer clone) is left alone.
 
 Targets: ~/.claude/CLAUDE.md (Claude Code) and ~/.codex/AGENTS.md (Codex).
 A missing file is created. An existing file is backed up next to itself
@@ -27,12 +34,16 @@ Run through the runner:  python machine_setup.py rules [--dry-run] [--yes]
 from __future__ import annotations
 
 import difflib
+import hashlib
+import re
 import shutil
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-START = "<!-- machine-setup:rules:start -->"
+START = "<!-- machine-setup:rules:start"   # the start marker begins with this
 END = "<!-- machine-setup:rules:end -->"
+START_LINE = re.compile(r"<!-- machine-setup:rules:start(?: v(\d+)\.(\d+)\.(\d+))?(?: sha256:([0-9a-f]{64}))? -->")
 
 REPO = Path(__file__).resolve().parent.parent
 RULES_FILE = REPO / "shared" / "rules.md"
@@ -48,24 +59,80 @@ def detect_newline(text: str) -> str:
     return "\r\n" if "\r\n" in text else "\n"
 
 
-def build_block(rules: str, newline: str) -> str:
-    body = rules.replace("\r\n", "\n").strip("\n")
-    block = "\n".join([START, body, END])
+def checkout_version(repo: Path = REPO) -> tuple[int, int, int] | None:
+    try:
+        m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", (repo / "version.txt").read_text(encoding="utf-8-sig").strip())
+    except (OSError, ValueError):
+        return None
+    return (int(m[1]), int(m[2]), int(m[3])) if m else None
+
+
+def body_of(rules: str) -> str:
+    return rules.replace("\r\n", "\n").strip("\n")
+
+
+def body_hash(rules: str) -> str:
+    return hashlib.sha256(body_of(rules).encode("utf-8")).hexdigest()
+
+
+def start_line(rules: str, version: tuple[int, int, int] | None) -> str:
+    v = " v{}.{}.{}".format(*version) if version else ""
+    return f"{START}{v} sha256:{body_hash(rules)} -->"
+
+
+def build_block(rules: str, newline: str, version: tuple[int, int, int] | None = None) -> str:
+    block = "\n".join([start_line(rules, version), body_of(rules), END])
     return block.replace("\n", newline)
 
 
-def merge(existing: str | None, rules: str) -> str:
-    """Return the new file text. existing=None means the file doesn't exist."""
-    if existing is None:
-        return build_block(rules, "\n") + "\n"
-    nl = detect_newline(existing)
-    block = build_block(rules, nl)
-    start = existing.find(START)
-    end = existing.find(END, start + 1) if start != -1 else -1
-    if start != -1 and end != -1:
-        return existing[:start] + block + existing[end + len(END):]
+@dataclass
+class Block:
+    start: int                               # where the start marker begins
+    end: int                                 # just after the end marker
+    version: tuple[int, int, int] | None     # None: an old marker with no version
+    hash: str | None                         # the hash the marker holds
+    body: str                                # what's between the markers, LF line endings
+
+
+def find_block(existing: str) -> Block | None:
+    """The rules block in a file, or None. Raises ValueError if only one marker is there."""
+    m = START_LINE.search(existing)
+    start = m.start() if m else existing.find(START)
+    end = existing.find(END, start + 1) if start != -1 else existing.find(END)
+    if m and end != -1:
+        version = (int(m[1]), int(m[2]), int(m[3])) if m[1] else None
+        body = existing[m.end():end].replace("\r\n", "\n").strip("\n")
+        return Block(start, end + len(END), version, m[4], body)
     if start != -1 or end != -1:
         raise ValueError("found only one of the machine-setup rules markers; fix the file by hand")
+    return None
+
+
+def block_state(existing: str | None, rules: str, version: tuple[int, int, int] | None) -> str:
+    """missing, current, older, edited (by hand since it was written) or newer."""
+    block = find_block(existing) if existing is not None else None
+    if block is None:
+        return "missing"
+    if block.hash is not None and hashlib.sha256(block.body.encode("utf-8")).hexdigest() != block.hash:
+        return "edited"
+    if block.version is None or version is None:
+        return "current" if block.version == version and block.body == body_of(rules) else "older"
+    if block.version > version:
+        return "newer"
+    if block.version < version or block.body != body_of(rules):
+        return "older"   # same version with other rules: a checkout between releases
+    return "current"
+
+
+def merge(existing: str | None, rules: str, version: tuple[int, int, int] | None = None) -> str:
+    """Return the new file text. existing=None means the file doesn't exist."""
+    if existing is None:
+        return build_block(rules, "\n", version) + "\n"
+    nl = detect_newline(existing)
+    block = build_block(rules, nl, version)
+    found = find_block(existing)
+    if found is not None:
+        return existing[:found.start] + block + existing[found.end:]
     if existing == "":
         return block + nl
     sep = "" if existing.endswith(nl * 2) else (nl if existing.endswith(nl) else nl * 2)
@@ -122,20 +189,19 @@ def ask_yes_no(question: str, inp=input, out=print) -> bool:
         out("  Please answer y or n.")
 
 
-def all_current(targets: list[Path] | None = None, rules: str | None = None) -> bool:
-    """True when every target already holds exactly these rules."""
+def all_current(targets: list[Path] | None = None, rules: str | None = None,
+                version: tuple[int, int, int] | None = None) -> bool:
+    """True when every target holds these rules, or newer ones."""
     targets = targets or default_targets()
     if rules is None:
         rules = RULES_FILE.read_text(encoding="utf-8")
-    for path in targets:
-        old = read_text(path)
-        if old is None or merge(old, rules) != old:
-            return False
-    return True
+    version = version or checkout_version()
+    return all(block_state(read_text(p), rules, version) in ("current", "newer") for p in targets)
 
 
 def install(targets: list[Path] | None = None, rules: str | None = None,
-            dry_run: bool = False, yes: bool = False, inp=input, out=print) -> list[Path]:
+            dry_run: bool = False, yes: bool = False, inp=input, out=print,
+            version: tuple[int, int, int] | None = None) -> list[Path]:
     """Install the rules. Returns the paths that changed (or would change).
 
     Shows each change first. Writes a file only after a y (or with yes=True);
@@ -144,13 +210,22 @@ def install(targets: list[Path] | None = None, rules: str | None = None,
     targets = targets or default_targets()
     if rules is None:
         rules = RULES_FILE.read_text(encoding="utf-8")
+    version = version or checkout_version()
     changed = []
     for path in targets:
         old = read_text(path)
-        new = merge(old, rules)
-        if old == new:
+        state = block_state(old, rules, version)
+        if state == "current":
             out(f"[ok] {path}: rules already up to date.")
             continue
+        if state == "newer":
+            have = find_block(old).version
+            out(f"[ok] {path} has newer rules (v{'.'.join(map(str, have))}) than this checkout; left as is.")
+            continue
+        new = merge(old, rules, version)
+        if state == "edited":
+            out(f"{path}: the rules block was edited by hand since it was written. Writing would")
+            out("replace those edits with this checkout's rules:")
         show_diff(path, old, new, out)
         if dry_run:
             changed.append(path)

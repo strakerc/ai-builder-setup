@@ -46,7 +46,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
-from tools import claude_permissions, install_rules, merge_hook, releases, session_hook, terminal_default  # noqa: E402
+from tools import (claude_permissions, declines, install_rules, merge_hook, releases,  # noqa: E402
+                   session_hook, terminal_default)
 
 CATALOG = REPO / "catalog.toml"
 TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
@@ -512,8 +513,11 @@ def install_picked(it: dict, os_name: str, statuses: dict[str, Result], probe: P
 
 
 def fix(items: list[dict], os_name: str, args, inp=input, out=print,
-        choices: dict[str, dict] | None = None) -> None:
+        choices: dict[str, dict] | None = None, home: Path | None = None) -> None:
+    """Offer everything missing, declined before or not, and remember the
+    answers: a no is a decline `update` respects, a yes clears one."""
     choices = choices or {}
+    decided: dict[str, dict | None] = {}
     probe = Probe(os_name)
     statuses = report(items, os_name, probe, out)
     if args.dry_run:
@@ -544,8 +548,10 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
                 if it.get("blurb"):
                     out(f"{it['name']}: {it['blurb']}")
                 if ask_yes_no(f"Install {it['name']}?", inp, out):
+                    decided[it["id"]] = None
                     install_item(it, os_name, args.dry_run, out)
                 else:
+                    decided[it["id"]] = it
                     out(f"  Skipped {it['name']}.")
         elif tier in PICK_ONE:
             if group and all(it[os_name].get("status") == "n/a" for it in group):
@@ -555,9 +561,13 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
             picked_id = pick_one(choice, group, statuses, inp, out)
             step_name = next(k for k, v in STEPS.items() if v == tier)
             if picked_id is None:
+                decided[tier] = choice
                 out(f"  Nothing picked. Run `fix --step {step_name}` any time to come back to this.")
                 continue
             opt = next(o for o in choice.get("option", []) if o["id"] == picked_id)
+            # An option that installs nothing settles the choice like a no would:
+            # there's nothing for `update` to find on the machine later.
+            decided[tier] = choice if opt.get("installs_nothing") else None
             tips = opt.get(f"tips_{os_name}", "")
             if tips:
                 out("")
@@ -566,12 +576,115 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
             for it in [i for i in group if i.get("choice") == picked_id]:
                 install_picked(it, os_name, statuses, probe, args.dry_run, out)
         else:
-            for it in pick_tools(group, statuses, inp, out, choice=choice):
+            picked = pick_tools(group, statuses, inp, out, choice=choice)
+            for it in group:
+                if it in picked:
+                    decided[it["id"]] = None
+                elif statuses[it["id"]].status in ("missing", "old"):
+                    decided[it["id"]] = it
+            for it in picked:
                 install_picked(it, os_name, statuses, probe, args.dry_run, out)
 
+    if not args.dry_run:
+        declines.record(decided, home)
     out("")
     out("Dry run finished. Nothing was installed." if args.dry_run
         else "Done. Open a new terminal before using anything that was just installed.")
+
+
+# ---------------------------------------------------------------- update's offers
+
+def offers(items: list[dict], os_name: str, choices: dict[str, dict], probe: Probe,
+           declined: dict[str, str]) -> tuple[list[tuple[str, list[dict]]], list[str]]:
+    """What `update` offers, judged from the machine as it is now: per tier,
+    the items (or for a pick-one tier, the choice) that are missing and not
+    declined. Also the names skipped for a decline."""
+    offered, skipped = [], []
+    for tier in TIERS[1:]:
+        group = [it for it in items_for(items, (tier,)) if it[os_name].get("status") != "n/a"]
+        if not group:
+            continue
+        if tier in PICK_ONE:
+            choice = choices.get(tier, {"title": tier})
+            if any(detect(it[os_name], probe).status == "ok" for it in group):
+                continue   # one of the options is in place
+            if declines.is_declined(tier, choice, declined):
+                skipped.append(choice.get("title", tier))
+                continue
+            offered.append((tier, group))
+            continue
+        missing = []
+        for it in group:
+            if detect(it[os_name], probe).status not in ("missing", "old"):
+                continue
+            if declines.is_declined(it["id"], it, declined):
+                skipped.append(it["name"])
+            else:
+                missing.append(it)
+        if missing:
+            offered.append((tier, missing))
+    return offered, skipped
+
+
+def offer_step(items: list[dict], os_name: str, choices: dict[str, dict], dry_run: bool = False,
+               list_only: bool = False, inp=input, out=print, home: Path | None = None,
+               probe: Probe | None = None) -> int:
+    """Offer the missing, not-declined tools, ask about each as `fix` does,
+    and remember each no. list_only (Claude, after `update --yes`) and
+    dry_run list them and change nothing."""
+    probe = probe or Probe(os_name)
+    offered, skipped = offers(items, os_name, choices, probe, declines.load(home))
+    if not offered:
+        out("[ok] No new tools to offer.")
+    elif list_only or dry_run:
+        out("Tools this machine doesn't have yet:")
+        for tier, group in offered:
+            step = next(k for k, v in STEPS.items() if v == tier)
+            title = choices.get(tier, {}).get("title", tier)
+            names = ", ".join(it["name"] for it in group) if tier not in PICK_ONE else "pick one, or none"
+            out(f"  - {title}: {names}   (fix --step {step})")
+        if list_only and not dry_run:
+            out("Claude: ask the person about these in chat. `fix --dry-run --step NAME` shows the")
+            out("commands; the person runs `fix --step NAME` to answer the prompts, and a no there is remembered.")
+    else:
+        out("New tools you haven't said yes or no to. Each can be skipped, and a no is remembered.")
+        statuses = {it["id"]: detect(it[os_name], probe) for _t, g in offered for it in g}
+        decided: dict[str, dict | None] = {}
+        for tier, group in offered:
+            choice = choices.get(tier, {"title": tier, "why": ""})
+            if tier == "core":
+                explain(choice, out)
+                for it in group:
+                    out("")
+                    if it.get("blurb"):
+                        out(f"{it['name']}: {it['blurb']}")
+                    if ask_yes_no(f"Install {it['name']}?", inp, out):
+                        decided[it["id"]] = None
+                        install_item(it, os_name, False, out)
+                    else:
+                        decided[it["id"]] = it
+            elif tier in PICK_ONE:
+                picked_id = pick_one(choice, group, statuses, inp, out)
+                if picked_id is None:
+                    decided[tier] = choice
+                    continue
+                opt = next(o for o in choice.get("option", []) if o["id"] == picked_id)
+                decided[tier] = choice if opt.get("installs_nothing") else None
+                for ln in opt.get(f"tips_{os_name}", "").strip().splitlines():
+                    out(f"  {ln}")
+                for it in [i for i in group if i.get("choice") == picked_id]:
+                    install_picked(it, os_name, statuses, probe, False, out)
+            else:
+                picked = pick_tools(group, statuses, inp, out, choice=choice)
+                for it in group:
+                    decided[it["id"]] = None if it in picked else it
+                for it in picked:
+                    install_picked(it, os_name, statuses, probe, False, out)
+        declines.record(decided, home)
+    if skipped:
+        out(f"Not offered, because you said no before: {', '.join(skipped)}. "
+            f"`fix` offers them again.")
+    return 0
 
 
 # ---------------------------------------------------------------- main
@@ -621,6 +734,9 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--commit", metavar="SHA", help="with --yes: the release's commit the dry run showed")
     u.add_argument("--status", action="store_true",
                    help="only list what on this machine is older than this checkout")
+    u.add_argument("--offer", action="store_true",
+                   help="only offer the tools this machine doesn't have and you haven't said no to")
+    u.add_argument("--list", action="store_true", help=argparse.SUPPRESS)   # with --offer: list, don't ask
     h = sub.add_parser("hook", parents=[common],
                        help="add a Claude Code and Codex session-start check for new releases (run it yourself)")
     h.add_argument("--yes", action="store_true", help="write without asking")
@@ -639,6 +755,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if command == "update" and getattr(args, "status", False):
         return releases.status()
+    if command == "update" and getattr(args, "offer", False):
+        os_name = current_os()
+        if os_name == "other":
+            print("Not on Windows or macOS, so no tools to offer here.")
+            return 0
+        return offer_step(load_catalog(), os_name, load_choices(), dry_run=args.dry_run,
+                          list_only=getattr(args, "list", False))
     if command == "update":
         return releases.update(dry_run=args.dry_run, yes=getattr(args, "yes", False),
                                to=getattr(args, "to", None), commit=getattr(args, "commit", None))

@@ -70,7 +70,12 @@ class RepoTests(unittest.TestCase):
         self.commit(self.origin, "1.1.0", CHANGELOG)
         git(self.origin, "tag", "v1.1.0")
 
+        self.offers = []
+        self._run_new_offers = rel.run_new_offers
+        rel.run_new_offers = lambda repo, out=print, run=None, list_only=False: self.offers.append(list_only) or 0
+
     def tearDown(self):
+        rel.run_new_offers = self._run_new_offers
         self.tmp.cleanup()
 
     def commit(self, repo, version, changelog):
@@ -120,6 +125,24 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
         self.assertTrue(any("* one" in l for l in lines))
         self.assertEqual(ran, ["rules", "status"])
+        self.assertEqual(self.offers, [False])
+
+    def test_update_yes_lists_offers_instead_of_asking(self):
+        rel.update(self.repo, yes=True, to="v1.1.0", commit=self.sha("v1.1.0"), out=quiet,
+                   install_rules=lambda: 0, show_status=lambda: 0)
+        self.assertEqual(self.offers, [True])
+
+    def test_offer_runs_new_code_with_list_flag(self):
+        calls = []
+
+        class Done:
+            returncode = 0
+
+        def fake_run(cmd, cwd=None):
+            calls.append(cmd[2:])
+            return Done()
+        self._run_new_offers(self.repo, quiet, fake_run, list_only=True)
+        self.assertEqual(calls, [["update", "--offer", "--list"]])
 
     def test_update_yes_does_not_ask_and_dry_runs_the_rules(self):
         asked, calls, lines = [], [], []
@@ -228,6 +251,7 @@ class RepoTests(unittest.TestCase):
         code = rel.update(self.repo, inp=lambda _q: "y", out=quiet, show_status=lambda: ran.append(True) or 0)
         self.assertEqual(code, 0)
         self.assertEqual(ran, [True])
+        self.assertEqual(self.offers, [False])
 
     def test_notify_names_what_is_behind_when_current(self):
         git(self.repo, "pull", "-q", "--ff-only")
