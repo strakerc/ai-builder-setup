@@ -42,7 +42,7 @@ class CatalogTests(unittest.TestCase):
     def test_orca_brings_its_skills(self):
         orca = next(it for it in self.items if it["id"] == "orca")
         for os_name in ("mac", "windows"):
-            self.assertEqual(orca[os_name]["sub_skills"], ["computer-use", "orchestration"])
+            self.assertEqual(orca[os_name]["sub_skills"], ["orca-computer-use", "orchestration"])
             self.assertEqual(len(orca[os_name]["after"]), 2)
         self.assertEqual(orca["mac"]["cask"], "stablyai/orca/orca")
 
@@ -193,6 +193,15 @@ class ShellHistoryTests(unittest.TestCase):
         text = "\n".join(self.run_fix("none"))
         self.assertIn("fix --step history", text)
         self.assertNotIn("Would run", text)
+
+
+class UninstallMatchTests(unittest.TestCase):
+    def test_exact_or_versioned_name(self):
+        import machine_setup as ms
+        self.assertTrue(ms.uninstall_match("OpenCode", {"OpenCode 2.5.1"}))
+        self.assertTrue(ms.uninstall_match("Zed", {"Zed"}))
+        self.assertFalse(ms.uninstall_match("OpenCode", {"OpenCode Helper"}))
+        self.assertFalse(ms.uninstall_match("Claude", {"Claude Code CLI"}))
 
 
 if __name__ == "__main__":
