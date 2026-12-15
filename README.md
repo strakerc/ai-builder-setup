@@ -83,8 +83,8 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 
 2. **Install it.** `fix` walks through each choice in turn: y/n for each
    missing core tool, then pick-lists for coding tools (Claude, Codex,
-   OpenCode, Zed, Orca), optional extras (Docker, which `all` never picks:
-   pick it by number and say y once more), and paid tools (Cursor,
+   OpenCode, Zed, Orca), optional extras (Docker, which asks y/n once more
+   after you pick it), and paid tools (Cursor,
    CodeRabbit), then a secrets manager (Bitwarden by default, 1Password,
    Infisical, or none), then, on Windows, which shell Windows Terminal opens
    (PowerShell 7 by default, or leave it), then shell history (the built-in Ctrl+R by default,

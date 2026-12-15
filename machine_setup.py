@@ -434,11 +434,11 @@ def status_word(st: str) -> str:
 
 def pick_tools(tools: list[dict], statuses: dict[str, Result], inp=input, out=print,
                choice: dict | None = None) -> list[dict]:
-    """Multi-select: numbers separated by commas, 'all' or 'none' (Enter = none).
+    """Multi-select: numbers separated by commas, or 'none' (Enter = none).
 
-    A blocked tool (a requirement is missing) is listed with the reason but
-    can't be picked. A tool with a confirm question isn't part of 'all': it has to
-    be picked by its number."""
+    There's no 'all': every install is a number the person typed. A blocked
+    tool (a requirement is missing) is listed with the reason but can't be
+    picked. A tool with a confirm question asks it once more after it's picked."""
     if choice:
         explain(choice, out)
     blocked = [it for it in tools if statuses.get(it["id"], Result("missing")).status == "blocked"]
@@ -454,10 +454,8 @@ def pick_tools(tools: list[dict], statuses: dict[str, Result], inp=input, out=pr
         out(f"  {n:>2}. {it['name']}  [{status_word(st)}]")
         if it.get("blurb"):
             out(f"      {it['blurb']}")
-        if it.get("confirm") and st != "ok":
-            out("      Not part of 'all': pick it by its number, and you'll be asked once more.")
     out("")
-    out("Pick any by number (e.g. 1,3,5), 'all', or 'none' to skip.")
+    out("Type the numbers you want (e.g. 1,3,5), or 'none' to skip.")
     while True:
         try:
             raw = inp("Your picks: ").strip().lower()
@@ -466,12 +464,12 @@ def pick_tools(tools: list[dict], statuses: dict[str, Result], inp=input, out=pr
         if raw in ("", "none", "n", "skip", "s"):
             return []
         if raw == "all":
-            return [it for it in tools if not it.get("confirm")
-                    or statuses.get(it["id"], Result("missing")).status == "ok"]
+            out(f"  Type each number you want (1 to {len(tools)}), so nothing is installed by accident.")
+            continue
         try:
             nums = sorted({int(x) for x in re.split(r"[,\s]+", raw) if x})
         except ValueError:
-            out("  Numbers separated by commas, 'all' or 'none'.")
+            out("  Numbers separated by commas, or 'none'.")
             continue
         if all(1 <= n <= len(tools) for n in nums):
             return [tools[n - 1] for n in nums]

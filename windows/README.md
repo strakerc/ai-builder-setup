@@ -424,15 +424,15 @@ and a line on each option, and every step can be skipped (`n` or `none`):
   mise, direnv, Go, FFmpeg, Node.js LTS, Mermaid CLI, dbmate, the PostgreSQL
   client, Bun, Python, Firefox, VS Code, Windows Terminal, the find-skills
   skill, and the Matt Pocock and Impeccable Claude Code plugins.
-- **Coding tools**, pick any by number (`1,2,4`), `all` or `none`: the Claude
+- **Coding tools**, type the numbers you want (`1,2,4`) or `none`. There's
+  no `all`, so every install is one you picked. The list: the Claude
   desktop app, Claude Code CLI, Codex desktop app, Codex CLI, OpenCode CLI
   and desktop app, Zed, and Orca. Each app and each CLI is its own line.
   Picking Orca also installs its computer-use and orchestration skills.
 - **Optional extras**, same kind of list: Docker Desktop (it needs WSL 2,
   several GB and a restart, so only take it when a project needs it).
-  `all` never picks Docker: pick it by its number and answer y to a second
-  question that spells out those costs. If the WSL 2 package isn't
-  installed, it's shown as `[blocked]` and not offered at all, because Docker
+  After you pick Docker, a second y/n question spells out those costs. If
+  the WSL 2 package isn't installed, it's shown as `[blocked]` and not offered at all, because Docker
   Desktop would only open a "WSL not installed" error. Run `wsl --install` in
   an admin PowerShell (or `wsl --update` if you already have a Linux distro),
   restart, and it's offered again. Once installed, Docker Desktop starts at
