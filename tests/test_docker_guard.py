@@ -59,10 +59,10 @@ class ConfirmAndRequiresTests(unittest.TestCase):
 
     # ------------------------------------------------------------ confirm
 
-    def test_all_does_not_pick_a_confirm_item(self):
-        self.run_fix(["all"])
+    def test_all_is_not_accepted(self):
+        self.run_fix(["all", "2"])
         self.assertEqual(self.ran, ["install lite"])
-        self.assertTrue(any("Not part of 'all'" in ln for ln in self.out))
+        self.assertTrue(any("Type each number" in ln for ln in self.out))
 
     def test_picked_by_number_still_asks_with_its_costs(self):
         asked = self.run_fix(["1", "n"])
@@ -91,7 +91,7 @@ class ConfirmAndRequiresTests(unittest.TestCase):
 
     def test_installed_confirm_item_is_not_asked_again(self):
         (self.installed / "docker").write_text("")
-        asked = self.run_fix(["all"])
+        asked = self.run_fix(["1,2"])
         self.assertFalse(any("Several GB" in q for q in asked))
         self.assertEqual(self.ran, ["install lite"])
 
@@ -108,8 +108,7 @@ class ConfirmAndRequiresTests(unittest.TestCase):
         self.assertEqual(ms.detect(self.docker["mac"], FakeProbe(False)).status, "ok")
 
     def test_blocked_item_cannot_be_picked_and_is_not_declined(self):
-        self.run_fix(["all"], wsl=False)
-        self.run_fix(["1", "y"], wsl=False)   # 1 is now the other tool
+        self.run_fix(["1", "y"], wsl=False)   # 1 is the other tool: Docker isn't numbered
         self.assertNotIn("install docker", self.ran)
         self.assertNotIn("docker", declines.load(self.home))
         self.assertTrue(any("[blocked] Docker" in ln for ln in self.out))
@@ -138,9 +137,9 @@ class ConfirmAndRequiresTests(unittest.TestCase):
         self.assertEqual(self.ran, [])
         self.assertIn("docker", declines.load(self.home))
 
-    def test_update_offer_all_skips_docker(self):
-        self.run_offer(["all"])
-        self.assertEqual(self.ran, ["install lite"])
+    def test_update_offer_does_not_accept_all(self):
+        self.run_offer(["all", "none"])
+        self.assertEqual(self.ran, [])
 
     def test_update_offer_end_of_input_at_second_question_is_not_a_no(self):
         self.run_offer(["1"])   # input runs out at the second question

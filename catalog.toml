@@ -14,7 +14,7 @@
 #   blurb         one line on what it is, shown when `fix` asks
 #   note          optional, shown next to the result
 #   confirm       the question to ask before installing (costs spelled out). The item is never
-#                 picked by 'all' or installed without a y to that question.
+#                 installed without a y to that question, even after it's picked.
 # and one table per OS, [item.mac] and [item.windows], with:
 #   status        "n/a" when the OS has no equivalent (then nothing else needed)
 #   brew / cask   Homebrew formula / cask name (Mac)
@@ -45,7 +45,7 @@
 
 # ---------------------------------------------------------------- choices
 # What `fix` explains before each step. kind: each (y/n per missing item),
-# many (pick any by number, 'all' or 'none'), one (pick one option or 'none').
+# many (pick any by number, or 'none'; there's no 'all'), one (pick one option or 'none').
 # A kind-one choice also has `none` (the last line), and each option an id,
 # name and blurb (plus verb, when "Installs" is the wrong word). An option with installs_nothing = true has no items; fix
 # prints its tips_mac or tips_windows instead.
