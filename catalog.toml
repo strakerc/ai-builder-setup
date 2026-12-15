@@ -13,6 +13,8 @@
 #                   shell-history: history search tools; `fix` asks for one (choice = option id)
 #   blurb         one line on what it is, shown when `fix` asks
 #   note          optional, shown next to the result
+#   confirm       the question to ask before installing (costs spelled out). The item is never
+#                 picked by 'all' or installed without a y to that question.
 # and one table per OS, [item.mac] and [item.windows], with:
 #   status        "n/a" when the OS has no equivalent (then nothing else needed)
 #   brew / cask   Homebrew formula / cask name (Mac)
@@ -22,6 +24,9 @@
 #   after         extra commands run after a successful install
 #   rerun_after   true: if it's already installed when picked, run `after` again
 #   manual        a step the person does by hand (printed, never run)
+#   requires      things that must already be on the machine, e.g. ["wsl"] (see PREREQS
+#                 in machine_setup.py). If one is missing and the item isn't installed,
+#                 it's reported as [blocked] and never offered or installed.
 #   detect_*      how to tell it's installed (any one match counts):
 #                   detect_cmd       executable on PATH
 #                   detect_path      file or folder (~, $VAR / %VAR% and * allowed)
@@ -609,12 +614,16 @@ id = "docker"
 name = "Docker Desktop"
 tier = "optional"
 blurb = "Runs containers, so databases and services run locally without installing them. Heavy: needs WSL 2 or a VM, several GB, and a restart."
+confirm = "Docker Desktop is several GB, needs WSL 2 on Windows (a VM on a Mac), may ask for a restart, and starts itself every time you sign in until you turn that off. Install it now?"
 [item.mac]
 cask = "docker-desktop"
 detect_path = ["/Applications/Docker.app"]
+manual = "Docker Desktop starts at every sign-in. If you only want it when a project needs it, turn off Settings > General > Start Docker Desktop when you sign in."
 [item.windows]
 winget = "Docker.DockerDesktop"
 detect_path = ["%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe"]
+requires = ["wsl"]
+manual = "Docker Desktop starts at every sign-in. If you only want it when a project needs it, turn off Settings > General > Start Docker Desktop when you sign in to your computer."
 
 # ---------------------------------------------------------------- optional, paid
 

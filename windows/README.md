@@ -430,6 +430,14 @@ and a line on each option, and every step can be skipped (`n` or `none`):
   Picking Orca also installs its computer-use and orchestration skills.
 - **Optional extras**, same kind of list: Docker Desktop (it needs WSL 2,
   several GB and a restart, so only take it when a project needs it).
+  `all` never picks Docker: pick it by its number and answer y to a second
+  question that spells out those costs. If the WSL 2 package isn't
+  installed, it's shown as `[blocked]` and not offered at all, because Docker
+  Desktop would only open a "WSL not installed" error. Run `wsl --install` in
+  an admin PowerShell (or `wsl --update` if you already have a Linux distro),
+  restart, and it's offered again. Once installed, Docker Desktop starts at
+  every sign-in; turn that off in its Settings > General if you only want it
+  when a project needs it.
 - **Paid**, same kind of list: Cursor and the CodeRabbit CLI.
 - **Secrets manager** (one or none): Bitwarden, the free default (desktop
   app plus the `bw` CLI); 1Password, paid, only if you already use it; or
