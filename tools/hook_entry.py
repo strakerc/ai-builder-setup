@@ -57,7 +57,7 @@ def works(repo: Path = REPO, python: str | None = None, claude: str | None = Non
     claude = claude or shutil.which("claude")
     if not claude:
         return False, "the claude command isn't on PATH, so this couldn't be tested"
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         ran = Path(tmp) / "hook ran.txt"          # a space, so a shell in between would show
         # onFailure is here so that a Claude Code that rejects the field fails the test too.
         entry = exec_entry(repo / "tools" / "hook_probe.py", [str(ran)], 120, python, onFailure="block")
@@ -65,8 +65,10 @@ def works(repo: Path = REPO, python: str | None = None, claude: str | None = Non
         settings.write_text(json.dumps({"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [entry]}]}}),
                             encoding="utf-8")
         try:
+            # No pipes: on Windows a child that outlives a timeout would hold them open and hang this.
             run([claude, "--init-only", "--setting-sources", "", "--settings", str(settings)],
-                cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=PROBE_TIMEOUT)
+                cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=PROBE_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as e:
             return False, f"the test run of claude didn't finish ({type(e).__name__})"
         try:

@@ -565,7 +565,8 @@ def judge(merge: dict, cwd: str | None, gh=run_gh) -> tuple[str, str] | None:
             return "deny", (f"{what}'s head is now {head[:12]}, not the pinned {pin[:12]}. "
                             "Someone pushed after the checks you read. Recheck that head before merging.")
         behind = behind_by(pr, cwd, gh)
-        queue = behind > 0 and "merge_queue" in base_rules(pr, cwd, gh)
+        # Only `gh pr merge` goes through the queue; a merge by gh api skips it.
+        queue = behind > 0 and merge["kind"] == "pr" and "merge_queue" in base_rules(pr, cwd, gh)
         bad = bad_checks(pr["statusCheckRollup"])
         none_yet = ""
         if not pr["statusCheckRollup"]:

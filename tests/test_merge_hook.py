@@ -121,6 +121,10 @@ class DecideTests(unittest.TestCase):
         gh = fake_gh(behind=3, rules=["merge_queue", "required_status_checks"])
         self.assertIsNone(answer(f"gh pr merge 7 --match-head-commit {HEAD}", gh))
 
+    def test_api_merge_skips_the_queue_so_behind_is_refused(self):
+        out = answer(f"gh api -X PUT repos/o/r/pulls/7/merge -f sha={HEAD}", fake_gh(behind=3, rules=["merge_queue"]))
+        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_queue_still_refuses_a_conflict_and_asks_when_unknown(self):
         for state, want in (("CONFLICTING", "deny"), ("UNKNOWN", "ask")):
             out = answer(f"gh pr merge 7 --match-head-commit {HEAD}",
