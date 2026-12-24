@@ -134,8 +134,8 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    Ask first; skip it if the person doesn't want it. **The person runs
    this, not Claude**, because it writes `~/.claude/settings.json` and, if
    Codex is set up, `~/.codex/hooks.json`. It adds a session-start hook that
-   prints one line when a newer release is out (checking GitHub at most once
-   a day) and nothing otherwise:
+   checks GitHub at most once a week, prints one line when a newer release is
+   out, and prints nothing otherwise:
 
    ```powershell
    python machine_setup.py hook
@@ -171,7 +171,8 @@ Every step takes `--dry-run`, and every step is safe to run again.
 This setup is released with version numbers. Each release has a section in
 [`CHANGELOG.md`](CHANGELOG.md), and [the releases page](https://github.com/strakerc/ai-builder-setup/releases)
 lists them. You'll hear about a new one three ways: `check` ends with a line
-about it, the session-start hook (step 5) tells Claude or Codex, or you can look
+about it, the session-start hook (step 5) tells Claude or Codex at most once a
+week (the first session to start that week gets the line), or you can look
 yourself:
 
 ```powershell
@@ -216,7 +217,7 @@ only offers to add the version line.
 **Coming from 1.4.0 or older?** Those releases' `update` stops after step 2,
 so once it has updated, run `python machine_setup.py update` again: on the
 latest release it goes straight to steps 3 and 4. From then on
-the session-start hook also says when anything here is older than the
+the session-start hook's weekly line also says when anything here is older than the
 checkout, such as rules that releases before 1.3.1 didn't refresh.
 
 Releases are made by [release-please](https://github.com/googleapis/release-please):
