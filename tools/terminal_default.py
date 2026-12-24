@@ -95,13 +95,13 @@ def read_text(path: Path) -> str:
         return f.read()
 
 
-def write_text(path: Path, text: str, old: str) -> bool:
+def write_text(path: Path, text: str, old: str | None = None) -> bool:
     """Write the file. False, with nothing written, when it was locked and no
-    longer holds old once the lock cleared."""
+    longer holds old (by default, what it holds now) once the lock cleared."""
     # terminal_default also runs as a script of its own, when tools/ isn't a package on the path.
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from tools import file_writes
-    return file_writes.write_text(path, text, lambda: read_text(path) == old)
+    return file_writes.write_text(path, text, None if old is None else lambda: read_text(path) == old)
 
 
 def existing(paths: list[Path] | None = None) -> list[Path]:
