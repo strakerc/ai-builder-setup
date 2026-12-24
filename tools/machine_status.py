@@ -69,7 +69,7 @@ def _norm(path: str) -> str:
 PS_WORD = re.compile(r"'((?:[^']|'')*)'|(\S+)")
 
 
-def _words(command: str) -> list[str]:
+def shell_words(command: str) -> list[str]:
     """Split a hook command the way the shell that runs it would.
 
     Commands starting with & are PowerShell (Codex on Windows), where a ' in
@@ -93,7 +93,7 @@ def _runs(command: object, script: Path, args: list[str]) -> bool:
     path, doesn't count."""
     if not isinstance(command, str):
         return False
-    words = _words(command)
+    words = shell_words(command)
     if words and words[0] == "&":
         words = words[1:]
     if len(words) != 2 + len(args):

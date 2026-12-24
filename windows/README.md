@@ -437,7 +437,8 @@ and a line on each option, and every step can be skipped (`n` or `none`):
   an admin PowerShell (or `wsl --update` if you already have a Linux distro),
   restart, and it's offered again. Once installed, Docker Desktop starts at
   every sign-in; turn that off in its Settings > General if you only want it
-  when a project needs it.
+  when a project needs it. tear is also here: a skill that finds bugs that
+  depend on timing.
 - **Paid**, same kind of list: Cursor and the CodeRabbit CLI.
 - **Secrets manager** (one or none): Bitwarden, the free default (desktop
   app plus the `bw` CLI); 1Password, paid, only if you already use it; or
