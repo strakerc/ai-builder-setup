@@ -24,7 +24,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools import claude_permissions, install_rules, merge_hook, session_hook
+from tools import claude_permissions, hook_entry, install_rules, merge_hook, session_hook
 
 REPO = Path(__file__).resolve().parent.parent
 PY = "python3" if sys.platform == "darwin" else "python"   # what the guides tell people to type
@@ -60,12 +60,6 @@ def _hook_entries(settings: dict, event: str):
                 yield g, h
 
 
-def _norm(path: str) -> str:
-    """A path as text, for comparing: forward slashes, and on Windows any case."""
-    text = path.replace("\\", "/")
-    return text.casefold() if os.name == "nt" else text
-
-
 PS_WORD = re.compile(r"'((?:[^']|'')*)'|(\S+)")
 
 
@@ -98,10 +92,18 @@ def _runs(command: object, script: Path, args: list[str]) -> bool:
         words = words[1:]
     if len(words) != 2 + len(args):
         return False
-    exe = words[0].rsplit("/", 1)[-1].lower()
-    if not (exe.startswith("python") or exe in ("py", "py.exe")):
+    if not hook_entry.is_python(words[0]):
         return False
-    return _norm(words[1]) == _norm(script.as_posix()) and words[2:] == args
+    return hook_entry.norm(words[1]) == hook_entry.norm(script.as_posix()) and words[2:] == args
+
+
+def _claude_current(hook: dict, script: Path, args: list[str], home: Path | None) -> bool:
+    """True when a Claude Code hook is in the form this release writes: started
+    without a shell, or a shell command where that was tested and didn't work."""
+    if "args" in hook:
+        return hook_entry.runs(hook, script, args)
+    from tools import releases       # here, because releases imports this module
+    return bool(releases.load_state(home).get("shell_hooks")) and _runs(hook["command"], script, args)
 
 
 def _has(text: str, mark: str) -> bool:
@@ -167,7 +169,7 @@ def permissions_todo(home: Path | None = None) -> Todo | None:
 def _session_hooks(settings: dict) -> list[dict]:
     """This setup's update-check entries in a settings.json or hooks.json."""
     return [h for _g, h in _hook_entries(settings, "SessionStart")
-            if all(_has(h["command"], m) for m in session_hook.MARKS)]
+            if all(_has(hook_entry.text(h), m) for m in session_hook.MARKS)]
 
 
 def hook_todos(home: Path | None = None, repo: Path = REPO) -> list[Todo]:
@@ -184,7 +186,7 @@ def hook_todos(home: Path | None = None, repo: Path = REPO) -> list[Todo]:
     # Missing from Claude Code with only Codex having it means the person said
     # no to it there, so only an out-of-date Claude hook counts. Missing from
     # Codex while Claude has it is how releases before 1.3.0 left machines.
-    claude_behind = bool(claude) and not (len(claude) == 1 and _runs(claude[0]["command"], script, args))
+    claude_behind = bool(claude) and not (len(claude) == 1 and _claude_current(claude[0], script, args, home))
     codex_behind = codex_set_up and not (
         len(codex) == 1 and _runs(codex[0]["command"], script, args)
         and _runs(codex[0].get("commandWindows"), script, args))
@@ -199,15 +201,23 @@ def hook_todos(home: Path | None = None, repo: Path = REPO) -> list[Todo]:
 def merge_hook_todo(home: Path | None = None, repo: Path = REPO) -> Todo | None:
     settings = _load(claude_permissions.default_path(home))
     ours = [(g, h) for g, h in _hook_entries(settings, "PreToolUse")
-            if _has(h["command"].rstrip(), merge_hook.OWNER_MARK)]
+            if merge_hook.is_ours(h)]
     if not ours:
         return None   # never added on this machine
-    script = repo / "tools" / "merge_hook.py"
-    (group, hook), = ours if len(ours) == 1 else [(None, None)]
-    if hook is not None and group.get("matcher") == merge_hook.MATCHER \
-            and _runs(hook["command"], script, [merge_hook.OWNER_MARK]):
+    script, mark = repo / "tools" / "merge_hook.py", merge_hook.OWNER_MARK
+    in_place = all(g.get("matcher") == merge_hook.MATCHER for g, _h in ours)
+    hooks = [h for _g, h in ours]
+    if in_place and len(hooks) == 1 and "args" not in hooks[0] and _claude_current(hooks[0], script, [mark], home):
         return None
-    what = "The merge hook is out of date." if len(ours) == 1 else "The merge hook is in settings.json more than once."
+
+    def rest(h: dict) -> dict:       # everything but which Python runs it
+        return {k: v for k, v in h.items() if k not in ("command", "args")}
+    wanted = merge_hook.claude_hooks(repo=repo)
+    if in_place and len(hooks) == len(wanted) and all(
+            hook_entry.runs(h, script, w["args"][2:]) and rest(h) == rest(w) for h, w in zip(hooks, wanted)):
+        return None
+    checks = [h for h in hooks if merge_hook.CAN_START not in h.get("args", [])]
+    what = "The merge hook is out of date." if len(checks) < 2 else "The merge hook is in settings.json more than once."
     return Todo("merge-hook", what, f"{PY} machine_setup.py merge-hook", person=True)
 
 

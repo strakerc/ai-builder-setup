@@ -1,7 +1,10 @@
 import io
 import json
+import subprocess
 import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from tools import merge_hook as mh
@@ -18,7 +21,12 @@ def check(name, conclusion="SUCCESS", status="COMPLETED"):
     return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion}
 
 
-def fake_gh(checks=None, head=HEAD, behind=0, fail=None):
+def ago(seconds):
+    return datetime.fromtimestamp(time.time() - seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fake_gh(checks=None, head=HEAD, behind=0, fail=None, rules=(), required=0, pushed=86400, opened=86400,
+            mergeable="MERGEABLE"):
     """A stand-in for run_gh that answers pr view and compare, and records calls."""
     calls = []
 
@@ -28,9 +36,18 @@ def fake_gh(checks=None, head=HEAD, behind=0, fail=None):
             raise RuntimeError(fail)
         if args[:2] == ["pr", "view"]:
             return json.dumps({"number": 7, "url": "https://github.com/o/r/pull/7", "headRefOid": head,
-                               "baseRefName": "main", "statusCheckRollup": checks or [check("tests")]})
+                               "headRefName": "fix/x", "headRepository": {"name": "r"},
+                               "headRepositoryOwner": {"login": "me"}, "createdAt": ago(opened),
+                               "mergeable": mergeable, "baseRefName": "main",
+                               "statusCheckRollup": [check("tests")] if checks is None else checks})
         if args[0] == "api" and "/compare/" in args[1]:
             return f"{behind}\n"
+        if args[1].startswith("repos/o/r/rules/branches/main"):
+            return "".join(f"{r}\n" for r in rules)
+        if args[1] == "repos/o/r/branches/main":
+            return f"{required}\n"
+        if args[1].startswith("repos/me/r/activity?ref=refs%2Fheads%2Ffix%2Fx"):
+            return ago(pushed) + "\n"
         raise AssertionError(f"unexpected gh call {args}")
     gh.calls = calls
     return gh
@@ -99,6 +116,33 @@ class DecideTests(unittest.TestCase):
         out = answer(f"gh pr merge 7 --match-head-commit {HEAD}", fake_gh(behind=3))
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("3 commit(s) behind main", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_queue_lets_a_pr_behind_its_base_through(self):
+        gh = fake_gh(behind=3, rules=["merge_queue", "required_status_checks"])
+        self.assertIsNone(answer(f"gh pr merge 7 --match-head-commit {HEAD}", gh))
+
+    def test_queue_still_refuses_a_conflict_and_asks_when_unknown(self):
+        for state, want in (("CONFLICTING", "deny"), ("UNKNOWN", "ask")):
+            out = answer(f"gh pr merge 7 --match-head-commit {HEAD}",
+                         fake_gh(behind=3, rules=["merge_queue"], mergeable=state))["hookSpecificOutput"]
+            self.assertEqual(out["permissionDecision"], want)
+            self.assertIn("conflicts with main", out["permissionDecisionReason"])
+
+    def test_queue_still_asks_about_a_failed_check(self):
+        gh = fake_gh([check("lint", "FAILURE")], behind=3, rules=["merge_queue"])
+        out = answer(f"gh pr merge 7 --match-head-commit {HEAD}", gh)["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "ask")
+
+    def test_no_checks_asks_when_required_or_just_pushed(self):
+        for kw, why in (({"rules": ["required_status_checks"]}, "requires checks"), ({"required": 2}, "requires checks"),
+                        ({"pushed": 30}, "last few minutes"), ({"opened": 30}, "last few minutes")):
+            with self.subTest(kw):
+                out = answer(f"gh pr merge 7 --match-head-commit {HEAD}", fake_gh([], **kw))["hookSpecificOutput"]
+                self.assertEqual(out["permissionDecision"], "ask")
+                self.assertIn(why, out["permissionDecisionReason"])
+
+    def test_no_checks_passes_in_a_repo_without_ci(self):
+        self.assertIsNone(answer(f"gh pr merge 7 --match-head-commit {HEAD}", fake_gh([])))
 
     def test_bad_checks_ask_and_name_each(self):
         checks = [check("tests"), check("windows", "FAILURE"), check("lint", None, "IN_PROGRESS"),
@@ -423,6 +467,30 @@ class InstallTests(unittest.TestCase):
         mh.apply(self.path, inp=lambda _q: "y", out=quiet, command=CMD)
         data = json.loads(self.path.read_text())
         self.assertEqual(data["hooks"]["PreToolUse"][0]["hooks"][0]["command"], CMD)
+
+    def test_without_a_shell_adds_the_check_and_a_start_check_for_gh(self):
+        hooks = mh.claude_hooks("/py dir/python3", repo=Path("/x"))
+        old, _ = mh.merge({}, CMD)
+        new, changed = mh.merge(old, hooks)
+        self.assertTrue(changed)
+        self.assertEqual(new["hooks"]["PreToolUse"], [{"matcher": mh.MATCHER, "hooks": hooks}])
+        self.assertEqual(hooks[0]["command"], "/py dir/python3")
+        self.assertEqual(hooks[0]["args"], ["-I", str(Path("/x/tools/merge_hook.py")), mh.OWNER_MARK])
+        self.assertNotIn("onFailure", hooks[0])          # or a moved Python would block every command
+        self.assertEqual([(h["if"], h["onFailure"]) for h in hooks[1:]],
+                         [("Bash(gh *)", "block"), ("PowerShell(gh *)", "block")])
+        self.assertEqual(mh.merge(new, hooks), (new, False))
+
+    def test_installed_entries_run(self):
+        """Start each entry as Claude Code does: no shell, the payload on stdin."""
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 7"}}).encode()
+        outs = []
+        for h in mh.claude_hooks():
+            r = subprocess.run([h["command"], *h["args"]], input=payload, capture_output=True, timeout=30)
+            self.assertEqual((r.returncode, r.stderr), (0, b""))
+            outs.append(r.stdout)
+        self.assertEqual(json.loads(outs[0])["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(outs[1:], [b"", b""])
 
     def test_apply_dry_run_writes_nothing(self):
         mh.apply(self.path, dry_run=True, out=quiet, command=CMD)

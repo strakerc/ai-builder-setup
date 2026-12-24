@@ -7,6 +7,7 @@ from tools import claude_permissions as cp
 from tools import install_rules as ir
 from tools import machine_status as ms
 from tools import merge_hook as mh
+from tools import releases
 from tools import session_hook as sh
 
 PY = "/opt/py/bin/python3"
@@ -64,7 +65,7 @@ class StatusTests(unittest.TestCase):
     # ------------------------------------------------------------ session-start hook
 
     def claude_hook(self, python=PY):
-        settings, _ = sh.merge({}, sh.hook_command(python=python))
+        settings, _ = sh.merge({}, sh.claude_entry(python=python))
         self.write_json(self.settings_path, settings)
 
     def test_claude_hook_current_without_codex(self):
@@ -137,13 +138,26 @@ class StatusTests(unittest.TestCase):
 
     # ------------------------------------------------------------ merge hook
 
+    def test_shell_hooks_are_listed_unless_they_had_to_stay(self):
+        settings, _ = sh.merge({}, sh.hook_command(python=PY))
+        settings, _ = mh.merge(settings, mh.hook_command(python=PY))
+        self.write_json(self.settings_path, settings)
+        self.assertEqual(self.names(), ["hook", "merge-hook"])
+        releases.save_state({"shell_hooks": True}, self.home)
+        self.assertEqual(self.names(), [])
+
+    def test_merge_hook_without_its_start_checks_is_listed(self):
+        settings, _ = mh.merge({}, mh.claude_hooks(python=PY)[:1])
+        self.write_json(self.settings_path, settings)
+        self.assertEqual(self.names(), ["merge-hook"])
+
     def test_merge_hook_current(self):
-        settings, _ = mh.merge({}, mh.hook_command(python=PY))
+        settings, _ = mh.merge({}, mh.claude_hooks(python=PY))
         self.write_json(self.settings_path, settings)
         self.assertEqual(self.names(), [])
 
     def test_merge_hook_with_other_hooks_after_it_is_current(self):
-        settings, _ = mh.merge({}, mh.hook_command(python=PY))
+        settings, _ = mh.merge({}, mh.claude_hooks(python=PY))
         settings["hooks"]["PreToolUse"].append({"matcher": "Edit", "hooks": [{"type": "command", "command": "x"}]})
         self.write_json(self.settings_path, settings)
         self.assertEqual(self.names(), [])

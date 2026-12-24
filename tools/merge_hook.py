@@ -10,9 +10,14 @@ it:
   `--delete-branch`, which deletes the branch before stacked PRs move;
 - blocks a `gh api` merge sent with `--input`, whose body it can't read;
 - blocks a merge whose pinned commit is no longer the PR's head, or whose head
-  is behind its base;
+  is behind its base. On a base with a merge queue, being behind is normal (the
+  queue tests each PR on the latest base itself), so there it blocks only a
+  conflict. It finds queues set up in rulesets, not in classic branch protection;
 - asks the person when any check on the head failed, is still pending or was
   cancelled, required or not, and names each one;
+- asks the person when the head has no checks at all, if the base requires some
+  or the head was pushed in the last few minutes, since checks take a minute or
+  two to start;
 - asks the person when it can't read the PR (no network, `gh` not signed in),
   can't tell which repository the merge is for (after a `cd`, or with GH_REPO
   or GH_HOST set), can't read the command's quoting, or sees a merge handed
@@ -27,7 +32,7 @@ Anything else gets no answer from the hook, so Claude Code's usual
 permissions decide. It sees only the command Claude types: a script that runs
 `gh pr merge` itself gets past it, and it does nothing in Codex.
 
-Claude Code runs it as a PreToolUse hook:  python tools/merge_hook.py --from-ai-builder-setup
+Claude Code runs it as a PreToolUse hook:  python -I tools/merge_hook.py --from-ai-builder-setup
 It is off by default. Turn it on with:   python machine_setup.py merge-hook
 """
 
@@ -40,14 +45,17 @@ import shlex
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 REPO = Path(__file__).resolve().parent.parent
-OWNER_MARK = "--from-ai-builder-setup"  # on the hook's command line, so reinstalls find only our entry
+OWNER_MARK = "--from-ai-builder-setup"  # the last argument, so reinstalls find only our entries
+CAN_START = "--can-start"               # the start check: exit 0 and say nothing
 MATCHER = "Bash|PowerShell"
 GH_TIMEOUT = 20                         # seconds for each gh call
 BUDGET = 45                             # seconds for every gh call together, under the hook's 60
+JUST_PUSHED = 5 * 60                    # seconds in which a head with no checks may still be starting them
 
 # gh pr merge options: canonical names. Value options take an argument.
 PR_MERGE_VALUES = {"-R": "repo", "--repo": "repo", "--match-head-commit": "pin",
@@ -415,7 +423,8 @@ def read_pr(merge: dict, cwd: str | None, gh=run_gh) -> dict:
         args.append(merge["selector"])
     if merge["repo"]:
         args += ["--repo", merge["repo"]]
-    args += ["--json", "number,url,headRefOid,baseRefName,statusCheckRollup"]
+    args += ["--json", "number,url,headRefOid,headRefName,headRepository,headRepositoryOwner,"
+             "baseRefName,createdAt,mergeable,statusCheckRollup"]
     try:
         pr = json.loads(gh(args, cwd))
     except json.JSONDecodeError as e:
@@ -431,17 +440,60 @@ def read_pr(merge: dict, cwd: str | None, gh=run_gh) -> dict:
     return pr
 
 
-def behind_by(pr: dict, cwd: str | None, gh=run_gh) -> int:
+def ask_api(pr: dict, path: str, jq: str, cwd: str | None, gh=run_gh, repo: str | None = None) -> str:
+    """gh api on the PR's repository (or another on the same host)."""
     u = urlparse(pr["url"])
     parts = u.path.strip("/").split("/")
     if len(parts) < 2:
         raise RuntimeError(f"can't tell the repo from {pr['url']}")
-    owner, repo = parts[0], parts[1]
-    args = ["api", f"repos/{owner}/{repo}/compare/{quote(pr['baseRefName'], safe='')}...{pr['headRefOid']}",
-            "--jq", ".behind_by"]
+    args = ["api", f"repos/{repo or '/'.join(parts[:2])}/{path}", "--jq", jq]
     if u.hostname and u.hostname != "github.com":
         args += ["--hostname", u.hostname]
-    out = gh(args, cwd).strip()
+    return gh(args, cwd).strip()
+
+
+def base_rules(pr: dict, cwd: str | None, gh=run_gh) -> set[str]:
+    """The types of the ruleset rules on the PR's base, such as merge_queue."""
+    return set(ask_api(pr, f"rules/branches/{quote(pr['baseRefName'], safe='')}?per_page=100", ".[].type",
+                       cwd, gh).split())
+
+
+def requires_checks(pr: dict, cwd: str | None, gh=run_gh) -> bool:
+    """Whether the base requires any check, by a ruleset or by classic branch protection."""
+    if base_rules(pr, cwd, gh) & {"required_status_checks", "workflows"}:
+        return True
+    n = ask_api(pr, f"branches/{quote(pr['baseRefName'], safe='')}",
+                ".protection.required_status_checks | ((.contexts // []) + (.checks // [])) | length", cwd, gh)
+    return n != "0"
+
+
+def _age(stamp: object, now: float) -> float:
+    """Seconds since a GitHub timestamp."""
+    try:
+        return now - datetime.fromisoformat(str(stamp)).timestamp()
+    except ValueError as e:
+        raise RuntimeError(f"couldn't read the time {stamp!r}") from e
+
+
+def just_pushed(pr: dict, cwd: str | None, gh=run_gh, now: float | None = None) -> bool:
+    """Whether the PR was opened, or its branch last pushed, in the last few minutes.
+    Goes by the push, not the commit's date: an old commit can be pushed just now."""
+    now = time.time() if now is None else now
+    if _age(pr.get("createdAt"), now) < JUST_PUSHED:
+        return True
+    try:
+        head = f"{pr['headRepositoryOwner']['login']}/{pr['headRepository']['name']}"
+        ref = quote(f"refs/heads/{pr['headRefName']}", safe="")
+    except (KeyError, TypeError) as e:
+        raise RuntimeError("couldn't tell which branch the PR comes from") from e
+    pushed = ask_api(pr, f"activity?ref={ref}&per_page=1", '.[0].timestamp // ""', cwd, gh, repo=head)
+    if not pushed:
+        raise RuntimeError("couldn't tell when the PR's branch was last pushed")
+    return _age(pushed, now) < JUST_PUSHED
+
+
+def behind_by(pr: dict, cwd: str | None, gh=run_gh) -> int:
+    out = ask_api(pr, f"compare/{quote(pr['baseRefName'], safe='')}...{pr['headRefOid']}", ".behind_by", cwd, gh)
     try:
         return int(out)
     except ValueError as e:
@@ -513,16 +565,34 @@ def judge(merge: dict, cwd: str | None, gh=run_gh) -> tuple[str, str] | None:
             return "deny", (f"{what}'s head is now {head[:12]}, not the pinned {pin[:12]}. "
                             "Someone pushed after the checks you read. Recheck that head before merging.")
         behind = behind_by(pr, cwd, gh)
+        queue = behind > 0 and "merge_queue" in base_rules(pr, cwd, gh)
         bad = bad_checks(pr["statusCheckRollup"])
+        none_yet = ""
+        if not pr["statusCheckRollup"]:
+            if requires_checks(pr, cwd, gh):
+                none_yet = f"{pr['baseRefName']} requires checks"
+            elif just_pushed(pr, cwd, gh):
+                none_yet = "it was pushed in the last few minutes"
     except RuntimeError as e:
         return "ask", (f"The merge hook couldn't check {what} ({e}). A failed lookup isn't an empty one: "
                        "check its head, base and every check yourself before saying yes.")
-    if behind > 0:
+    if queue:
+        mergeable = str(pr.get("mergeable", "")).upper()
+        if mergeable == "CONFLICTING":
+            return "deny", (f"{what} conflicts with {pr['baseRefName']}, which its merge queue can't fix. "
+                            "Bring it up to date, wait for CI on the new head, then merge pinned to that head.")
+        if mergeable != "MERGEABLE":
+            return "ask", (f"GitHub hasn't worked out yet whether {what} conflicts with {pr['baseRefName']}. "
+                           "Try again in a minute, or add it to the merge queue anyway?")
+    elif behind > 0:
         return "deny", (f"{what} is {behind} commit(s) behind {pr['baseRefName']}. Bring it up to date, "
                         "wait for CI on the new head, then merge pinned to that head.")
     if bad:
         return "ask", (f"{what} has checks on {head[:12]} that aren't green: " + "; ".join(bad)
                        + ". Merge anyway?")
+    if none_yet:
+        return "ask", (f"{what} shows no checks on {head[:12]}, and {none_yet}. Checks can take a minute or two "
+                       "to start, so read them again shortly. Merge without them?")
     if unresolved:
         return "ask", (f"{what} is pinned to {pin}, which the merge hook can't expand. Its head "
                        f"{head[:12]} is green and up to date; check the pin is that commit.")
@@ -607,9 +677,33 @@ def hook_command(python: str | None = None, repo: Path = REPO, windows: bool | N
     return f"{shlex.quote(py)} {shlex.quote(script)} {OWNER_MARK}"
 
 
-def merge(settings: dict, command: str) -> tuple[dict, bool]:
+def claude_hooks(python: str | None = None, repo: Path = REPO) -> list[dict]:
+    """The hook's entries for Claude Code, started without a shell (see hook_entry).
+
+    The first is the merge check. If Python or this file has moved, it can't
+    start, and by default Claude Code then runs the command anyway. Telling it
+    to block instead would block every command on the machine, so two more
+    entries do that for `gh` commands only: they check that the hook can start.
+    """
+    from tools.hook_entry import exec_entry
+    script = repo / "tools" / "merge_hook.py"
+    guards = [exec_entry(script, [CAN_START, OWNER_MARK], 30, python, onFailure="block", **{"if": f"{tool}(gh *)"})
+              for tool in MATCHER.split("|")]
+    return [exec_entry(script, [OWNER_MARK], 60, python), *guards]
+
+
+def is_ours(hook: object) -> bool:
+    if not isinstance(hook, dict):
+        return False
+    args = hook.get("args")
+    last = args[-1] if isinstance(args, list) and args else str(hook.get("command", "")).rstrip()
+    return str(last).endswith(OWNER_MARK)
+
+
+def merge(settings: dict, hook: list[dict] | str) -> tuple[dict, bool]:
     """Return (new settings, changed). Leaves exactly one copy of this hook, replacing older
-    copies of ours (marked with OWNER_MARK) and leaving every other hook alone."""
+    copies of ours (marked with OWNER_MARK) and leaving every other hook alone.
+    hook is its entries, or the command of one that runs in a shell."""
     new = json.loads(json.dumps(settings))
     hooks = new.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -617,19 +711,18 @@ def merge(settings: dict, command: str) -> tuple[dict, bool]:
     groups = hooks.setdefault("PreToolUse", [])
     if not isinstance(groups, list):
         raise ValueError('"hooks.PreToolUse" in settings.json is not a list')
-    entry = {"type": "command", "command": command, "timeout": 60}
+    entries = [{"type": "command", "command": hook, "timeout": 60}] if isinstance(hook, str) else hook
     before = json.dumps(groups, sort_keys=True)
     emptied = []
     for g in groups:
         if isinstance(g, dict) and isinstance(g.get("hooks"), list):
-            kept = [h for h in g["hooks"]
-                    if not (isinstance(h, dict) and str(h.get("command", "")).endswith(OWNER_MARK))]
+            kept = [h for h in g["hooks"] if not is_ours(h)]
             if len(kept) < len(g["hooks"]):
                 g["hooks"] = kept
                 if not kept:
                     emptied.append(g)
     groups[:] = [g for g in groups if not any(g is e for e in emptied)]
-    groups.append({"matcher": MATCHER, "hooks": [entry]})
+    groups.append({"matcher": MATCHER, "hooks": entries})
     if json.dumps(groups, sort_keys=True) == before:
         return settings, False
     return new, True
@@ -637,17 +730,25 @@ def merge(settings: dict, command: str) -> tuple[dict, bool]:
 
 def apply(path: Path | None = None, dry_run: bool = False, yes: bool = False,
           inp=input, out=print, command: str | None = None) -> bool:
-    from tools import claude_permissions
+    from tools import claude_permissions, hook_entry
     from tools.install_rules import ask_yes_no
     path = path or claude_permissions.default_path()
-    command = command or hook_command()
+    hooks = claude_hooks()
+    chosen = command or hook_entry.choose(hooks[0], hook_command(), out)
     settings = claude_permissions.load(path)
-    new, changed = merge(settings, command)
+    new, changed = merge(settings, chosen if isinstance(chosen, str) else hooks)
     if not changed:
         out(f"[ok] {path} already has the merge hook. Nothing to change.")
+        if not command and not dry_run:
+            hook_entry.remember(chosen)
         return False
     out(f"Merge hook to add to {path} (runs before each Bash or PowerShell command):")
-    out(f"  {command}")
+    if isinstance(chosen, str):
+        out(f"  {chosen}")
+    else:
+        for h in hooks:
+            out(f"  {hook_entry.show(h)}" + (f"   (only for {h['if']})" if "if" in h else ""))
+        out("The last two stop a gh command when the merge check itself can't start.")
     out("Before a PR merge it blocks an unpinned, out-of-date or --admin merge, and asks you")
     out("about any check that isn't green. Other commands pass straight through.")
     if dry_run:
@@ -656,8 +757,15 @@ def apply(path: Path | None = None, dry_run: bool = False, yes: bool = False,
     if not yes and not ask_yes_no("Add it?", inp, out):
         out("  Left settings.json as it was.")
         return False
-    return claude_permissions.write(path, new, out, expected=settings)
+    if not claude_permissions.write(path, new, out, expected=settings):
+        return False
+    if not command:
+        hook_entry.remember(chosen)
+    return True
 
 
 if __name__ == "__main__":
+    if CAN_START in sys.argv[1:]:
+        sys.stdin.buffer.read()        # take the payload, so Claude Code's write to it doesn't fail
+        sys.exit(0)
     sys.exit(main())
