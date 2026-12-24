@@ -77,11 +77,18 @@ class LeftoverTests(unittest.TestCase):
                  {"type": "command", "command": f"python {here} --unquoted"},
                  {"type": "command", "command": "python $HOME/ai-builder-setup/x.py"},
                  {"type": "command", "command": "python /elsewhere/gone.py"},
+                 {"type": "command", "command": f"bash -c 'python {here}'"},
                  {"type": "command", "command": f"python '{gone.replace('setup.py', 'machine_setup.py')}' update --notify"}]
         self.write(".claude/settings.json", {"hooks": {"SessionStart": [{"hooks": hooks}]}})
         found = leftovers.find(self.home)
         self.assertEqual(len(found), 2)
         self.assertIn(gone, found[0])
+
+    def test_windows_paths_with_backslashes_count(self):
+        gone = "C:\\Users\\me\\ai-builder-setup\\tools\\x.py"
+        self.write(".claude/settings.json",
+                   {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "py", "args": [gone]}]}]}})
+        self.assertIn(gone, leftovers.find(self.home)[0])
 
     def test_damaged_files_are_skipped(self):
         self.write(".claude/settings.json", "{")

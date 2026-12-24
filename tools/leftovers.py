@@ -15,13 +15,16 @@ It looks for:
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
 from tools import claude_permissions, install_rules, machine_status, merge_hook, session_hook
 
 RULES_TITLE = re.compile(r"^# Working rules[ \t]*\r?$", re.M)
-SETUP_FILE = re.compile(r"ai-builder-setup[\/].*\.(py|ps1|sh)$")
+# One whole path to a file of this setup: absolute, or under ~, in the OS's own form.
+SETUP_FILE = re.compile(r"(?:[A-Za-z]:/|~/|/)[^\"'$%;|&<>]*ai-builder-setup/[^\"'$%;|&<>]*\.(?:py|ps1|sh)")
+GIT_BASH_DRIVE = re.compile(r"^/([A-Za-z])/")      # /c/Users is C:/Users to Git Bash
 
 
 def _json(path: Path) -> dict:
@@ -104,8 +107,10 @@ def dead_hooks(home: Path) -> list[str]:
                     if all(m in " ".join(words) for m in session_hook.MARKS) or merge_hook.OWNER_MARK in words:
                         continue            # a current hook: machine_status checks it
                     for word in words:
-                        if SETUP_FILE.search(word) and not any(c in word for c in "$%") \
-                                and not Path(word).expanduser().exists():
+                        file = word.replace("\\", "/")
+                        if os.name == "nt":
+                            file = GIT_BASH_DRIVE.sub(r"\1:/", file)
+                        if SETUP_FILE.fullmatch(file) and not Path(file).expanduser().exists():
                             found.append(f"A {event} hook in {path} runs {word}, which is gone. "
                                          "Delete that hook's entry.")
     return found
