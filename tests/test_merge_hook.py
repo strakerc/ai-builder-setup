@@ -318,7 +318,7 @@ class DecideTests(unittest.TestCase):
                 found = mh.find_gh(cwd=work)
             finally:
                 os.environ["PATH"] = old
-            self.assertEqual(Path(found).parent, Path(bin_dir))
+            self.assertTrue(Path(found).parent.samefile(bin_dir))   # GitHub's Windows runners use short names (RUNNER~1)
 
 
 class MainTests(unittest.TestCase):
