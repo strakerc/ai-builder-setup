@@ -681,16 +681,16 @@ def hook_command(python: str | None = None, repo: Path = REPO, windows: bool | N
 def claude_hooks(python: str | None = None, repo: Path = REPO) -> list[dict]:
     """The hook's entries for Claude Code, started without a shell (see hook_entry).
 
-    The first is the merge check. If Python or this file has moved, it can't
-    start, and by default Claude Code then runs the command anyway. Telling it
-    to block instead would block every command on the machine, so two more
+    The first is the merge check. If Python has moved it can't start, and Claude
+    Code then runs the command anyway; if this file is gone it does nothing.
+    Blocking there would block every command on the machine, so two more
     entries do that for `gh` commands only: they check that the hook can start.
     """
     from tools.hook_entry import exec_entry
     script = repo / "tools" / "merge_hook.py"
     guards = [exec_entry(script, [CAN_START, OWNER_MARK], 30, python, onFailure="block", **{"if": f"{tool}(gh *)"})
               for tool in MATCHER.split("|")]
-    return [exec_entry(script, [OWNER_MARK], 60, python), *guards]
+    return [exec_entry(script, [OWNER_MARK], 60, python, if_there=True), *guards]
 
 
 def is_ours(hook: object) -> bool:

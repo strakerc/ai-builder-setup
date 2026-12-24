@@ -24,12 +24,19 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 PROBE_TIMEOUT = 180        # seconds; an old, busy laptop can take a while to start Claude Code
 
+# Runs a script only if it's there. Python exits with 2 when it can't open a
+# script, and Claude Code takes 2 from a hook as "block this command".
+IF_THERE = ("import os, runpy, sys; sys.argv.pop(0); "
+            "os.path.isfile(sys.argv[0]) and runpy.run_path(sys.argv[0], run_name='__main__')")
 
-def exec_entry(script: Path, args: list[str], timeout: int, python: str | None = None, **extra) -> dict:
+
+def exec_entry(script: Path, args: list[str], timeout: int, python: str | None = None,
+               if_there: bool = False, **extra) -> dict:
     """A hook entry that starts Python directly. -I keeps PYTHON* variables and
-    the user's site-packages from changing what the hook imports."""
+    the user's site-packages from changing what the hook imports. With if_there, a script that's gone does
+    nothing instead of blocking."""
     return {"type": "command", "command": str(python or sys.executable),
-            "args": ["-I", str(script), *args], "timeout": timeout, **extra}
+            "args": ["-I", *(["-c", IF_THERE] if if_there else []), str(script), *args], "timeout": timeout, **extra}
 
 
 def text(hook: dict) -> str:
@@ -42,7 +49,8 @@ def show(hook: dict) -> str:
     """A hook as one line for the person to read."""
     if "args" not in hook:
         return str(hook["command"])
-    return json.dumps([hook["command"], *hook["args"]], ensure_ascii=False)
+    args = ["(if the file is there)" if a == IF_THERE else a for a in hook["args"] if a != "-c"]
+    return json.dumps([hook["command"], *args], ensure_ascii=False)
 
 
 def works(repo: Path = REPO, python: str | None = None, claude: str | None = None,
@@ -60,7 +68,7 @@ def works(repo: Path = REPO, python: str | None = None, claude: str | None = Non
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         ran = Path(tmp) / "hook ran.txt"          # a space, so a shell in between would show
         # onFailure is here so that a Claude Code that rejects the field fails the test too.
-        entry = exec_entry(repo / "tools" / "hook_probe.py", [str(ran)], 120, python, onFailure="block")
+        entry = exec_entry(repo / "tools" / "hook_probe.py", [str(ran)], 120, python, if_there=True, onFailure="block")
         settings = Path(tmp) / "settings.json"
         settings.write_text(json.dumps({"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [entry]}]}}),
                             encoding="utf-8")
@@ -109,6 +117,13 @@ def norm(path: str) -> str:
     """A path as text, for comparing: forward slashes, and on Windows any case."""
     out = path.replace("\\", "/")
     return out.casefold() if os.name == "nt" else out
+
+
+def same_args(hook: dict, wanted: dict) -> bool:
+    """True when a hook starts Python, any copy of it, with the args wanted has."""
+    have = hook.get("args")
+    return isinstance(have, list) and is_python(str(hook.get("command", ""))) \
+        and [norm(str(a)) for a in have] == [norm(a) for a in wanted["args"]]
 
 
 def runs(hook: dict, script: Path, args: list[str]) -> bool:

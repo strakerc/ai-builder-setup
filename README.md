@@ -166,9 +166,9 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 
    It backs up the merge rules in `ship-pr`; it doesn't replace them. It sees only the
    command Claude types, so a script that merges by itself gets past it, and
-   it does nothing in Codex. If Python moves (after an upgrade, say), the hook
-   can't start, and Claude Code 2.1.295 or newer then blocks `gh` commands
-   until you run this step again. To turn the hook off, delete its entries
+   it does nothing in Codex. If Python moves (after an upgrade, say) or you move
+   this repo's folder, the hook can't start, and Claude Code 2.1.295 or newer
+   then blocks `gh` commands until you run this step again. To turn the hook off, delete its entries
    under `PreToolUse` in `~/.claude/settings.json`; each one ends in
    `--from-ai-builder-setup`.
 

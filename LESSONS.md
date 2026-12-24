@@ -25,8 +25,10 @@ Things that cost time once, written down so they don't again.
   hook on `gh pr merge` has to match the wrapper's command too.
 - **A failed lookup isn't an empty one.** When a hook can't read a PR's
   checks, it should ask, not treat that as "no checks".
-- **A hook that can't start lets the command through.** If its Python or script
-  has moved, Claude Code reports a failed hook and carries on. Setting
+- **A hook that can't start may let the command through, or block them all.** If
+  its Python has moved, Claude Code reports a failed hook and carries on. If only
+  its script is gone, Python exits with 2, which Claude Code reads as "block",
+  so check that the file is there first. Setting
   `"onFailure": "block"` (Claude Code 2.1.295 or newer) stops the command
   instead, so narrow such a hook with `if`, or it stops every command.
 

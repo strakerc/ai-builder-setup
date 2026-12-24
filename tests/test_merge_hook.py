@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tools import hook_entry
 from tools import merge_hook as mh
 
 HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
@@ -479,7 +480,7 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(new["hooks"]["PreToolUse"], [{"matcher": mh.MATCHER, "hooks": hooks}])
         self.assertEqual(hooks[0]["command"], "/py dir/python3")
-        self.assertEqual(hooks[0]["args"], ["-I", str(Path("/x/tools/merge_hook.py")), mh.OWNER_MARK])
+        self.assertEqual(hooks[0]["args"], ["-I", "-c", hook_entry.IF_THERE, str(Path("/x/tools/merge_hook.py")), mh.OWNER_MARK])
         self.assertNotIn("onFailure", hooks[0])          # or a moved Python would block every command
         self.assertEqual([(h["if"], h["onFailure"]) for h in hooks[1:]],
                          [("Bash(gh *)", "block"), ("PowerShell(gh *)", "block")])
@@ -495,6 +496,11 @@ class InstallTests(unittest.TestCase):
             outs.append(r.stdout)
         self.assertEqual(json.loads(outs[0])["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertEqual(outs[1:], [b"", b""])
+
+    def test_when_the_file_is_gone_only_the_gh_entries_block(self):
+        codes = [subprocess.run([h["command"], *h["args"]], input=b"{}", capture_output=True, timeout=30).returncode
+                 for h in mh.claude_hooks(repo=Path(self.path.parent) / "moved away")]
+        self.assertEqual(codes, [0, 2, 2])               # Claude Code reads 2 as "block"
 
     def test_apply_dry_run_writes_nothing(self):
         mh.apply(self.path, dry_run=True, out=quiet, command=CMD)

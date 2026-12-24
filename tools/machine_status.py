@@ -214,7 +214,7 @@ def merge_hook_todo(home: Path | None = None, repo: Path = REPO) -> Todo | None:
         return {k: v for k, v in h.items() if k not in ("command", "args")}
     wanted = merge_hook.claude_hooks(repo=repo)
     if in_place and len(hooks) == len(wanted) and all(
-            hook_entry.runs(h, script, w["args"][2:]) and rest(h) == rest(w) for h, w in zip(hooks, wanted)):
+            hook_entry.same_args(h, w) and rest(h) == rest(w) for h, w in zip(hooks, wanted)):
         return None
     checks = [h for h in hooks if merge_hook.CAN_START not in h.get("args", [])]
     what = "The merge hook is out of date." if len(checks) < 2 else "The merge hook is in settings.json more than once."
