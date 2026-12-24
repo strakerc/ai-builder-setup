@@ -49,7 +49,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.file_writes import retry_locked
+from tools import file_writes
 
 START = "<!-- machine-setup:rules:start -->"
 END = "<!-- machine-setup:rules:end -->"
@@ -171,12 +171,7 @@ def write_text(path: Path, text: str) -> bool:
     """Write the file. False, with nothing written, when Windows had it locked
     and someone else changed it before the lock cleared."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    before = read_text(path)
-
-    def write() -> None:
-        with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-    return retry_locked(write, lambda: read_text(path) == before)
+    return file_writes.write_text(path, text)
 
 
 def backup(path: Path) -> Path:

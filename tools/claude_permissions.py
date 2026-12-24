@@ -176,8 +176,7 @@ def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[st
         out(text.rstrip("\n"))
         out("Dry run: nothing was written.")
         return added
-    write(path, new, out)
-    return added
+    return added if write(path, new, out, expected=settings) else {}
 
 
 def write(path: Path, settings: dict, out=print, expected: dict | None = None) -> bool:

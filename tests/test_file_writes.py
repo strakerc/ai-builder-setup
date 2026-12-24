@@ -1,5 +1,10 @@
+import builtins
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from tools import file_writes
 from tools.file_writes import WAITS, retry_locked
 
 
@@ -37,6 +42,43 @@ class RetryTests(unittest.TestCase):
         def locked():
             raise PermissionError
         self.assertTrue(self.run_with(1, unchanged=locked))
+
+
+class WriteTextTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "f.txt"
+        self.path.write_bytes(b"old")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def locked_once(self, meanwhile=lambda: None):
+        """Pretend to be on Windows, with the file locked for the first write."""
+        real, state = builtins.open, {"locked": True}
+
+        def fake_open(file, mode="r", *a, **k):
+            if "w" in mode and state["locked"]:
+                state["locked"] = False
+                meanwhile()
+                raise PermissionError("in use")
+            return real(file, mode, *a, **k)
+        retry = file_writes.retry_locked
+        with mock.patch("builtins.open", fake_open), mock.patch.object(
+                file_writes, "retry_locked", lambda w, u: retry(w, u, windows=True, sleep=lambda _s: None)):
+            return file_writes.write_text(self.path, "new\r\n")
+
+    def test_writes_once_the_lock_clears(self):
+        self.assertTrue(self.locked_once())
+        self.assertEqual(self.path.read_bytes(), b"new\r\n")
+
+    def test_keeps_what_someone_else_saved_meanwhile(self):
+        self.assertFalse(self.locked_once(lambda: self.path.write_bytes(b"theirs")))
+        self.assertEqual(self.path.read_bytes(), b"theirs")
+
+    def test_error_while_writing_is_raised_not_taken_for_a_change(self):
+        with self.assertRaises(UnicodeEncodeError):
+            file_writes.write_text(self.path, "\ud800")
 
 
 if __name__ == "__main__":

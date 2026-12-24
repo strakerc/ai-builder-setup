@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 
 WAITS = (0.05, 0.1, 0.2, 0.3, 0.4)   # seconds before each retry
 
@@ -37,3 +38,31 @@ def retry_locked(write, unchanged=lambda: True, windows: bool | None = None, sle
         if not same:
             return False
     return False            # not reached: the last try returns or raises
+
+
+def _content(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def write_text(path: Path, text: str, unchanged=None) -> bool:
+    """Write text to path as it is (no newline changes). False, with nothing
+    written, when the file was locked and changed before the lock cleared.
+    unchanged() says whether it did; by default, compared with now.
+
+    Only opening the file is retried: opening it for writing empties it, so once
+    that has worked, the check could no longer tell what was there.
+    """
+    if unchanged is None:
+        before = _content(path)
+
+        def unchanged() -> bool:
+            return _content(path) == before
+    opened = []
+    if not retry_locked(lambda: opened.append(open(path, "w", encoding="utf-8", newline="")), unchanged):
+        return False
+    with opened[0] as f:
+        f.write(text)
+    return True

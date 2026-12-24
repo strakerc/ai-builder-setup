@@ -29,8 +29,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from tools import machine_status
-from tools.file_writes import retry_locked
+from tools import file_writes, machine_status
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO / "version.txt"
@@ -73,8 +72,8 @@ def load_state(home: Path | None = None) -> dict:
 def save_state(state: dict, home: Path | None = None) -> None:
     path = state_path(home)
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(state, indent=2) + "\n"
-    retry_locked(lambda: path.write_text(text, encoding="utf-8"))
+    if not file_writes.write_text(path, json.dumps(state, indent=2) + "\n"):
+        raise OSError(f"{path} was being changed by another program")
 
 
 def record_rules_installed(home: Path | None = None, repo: Path = REPO) -> None:
