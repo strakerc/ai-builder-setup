@@ -152,7 +152,8 @@ hold even without it:
 
 - Pin every merge to the head CI tested (`--match-head-commit <sha>`). Any
   check on that head that failed, is pending or was cancelled, required or
-  not, goes to the person first. Squash by default.
+  not, goes to the person first. An empty list of checks right after a push
+  means they haven't started, not that they passed. Squash by default.
 - Never skip, disable or loosen a test, a required check or a local hook to
   get green: no `--no-verify`, no admin bypass. Fix what the check or hook
   complains about.

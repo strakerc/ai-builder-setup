@@ -22,6 +22,14 @@ where it differs. The checks before a merge are the ones never to skip.
   check whatever they answer, so there the way on is a fix or a wait. When the
   only pending check is a review bot such as CodeRabbit, say it may be
   rate-limited rather than failing.
+- No checks at all isn't the same as all green. Checks take a minute or two to
+  start after a push, so read them again. Merge with none only when the base
+  requires none and the repo has no CI for PRs.
+- On a base with a merge queue (a `merge_queue` rule in
+  `gh api repos/<owner>/<repo>/rules/branches/<base>`), a PR that's behind its
+  base is fine: the queue tests it on the latest base. Fix a conflict first.
+  `gh pr merge` there adds the PR to the queue, so say it's queued, not merged,
+  and leave the cleanup until the queue has landed it.
 - If the repo uses CodeRabbit, read its summary comment yourself. It edits
   that one comment in place after each review instead of posting a new one,
   so a tool that watches for new comments misses the change. A rating or
@@ -79,7 +87,9 @@ Checks:
 - Never skip, disable or loosen a test, a required check or a local hook
   (`--no-verify`) to get green, and never merge with an admin bypass.
 - Wait for pending checks with `gh pr checks --watch` or
-  `gh run watch <run-id>`, not a sleep loop.
+  `gh run watch <run-id>`, not a sleep loop. The watch lasts as long as any
+  check is pending, so stop it after about 15 minutes, read `gh pr checks`
+  once, and bring what's still pending to the person.
 
 Approvals:
 
