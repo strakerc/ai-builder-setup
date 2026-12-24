@@ -26,7 +26,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from tools import claude_permissions
+from tools import claude_permissions, hook_entry
 
 REPO = Path(__file__).resolve().parent.parent
 MARKS = ("machine_setup.py", "update --notify")   # both appear in our hook's command
@@ -41,6 +41,11 @@ def hook_command(python: str | None = None, repo: Path = REPO, windows: bool | N
     if windows:
         py = py.replace("\\", "/")
     return f"{shlex.quote(py)} {shlex.quote(script)} update --notify"
+
+
+def claude_entry(python: str | None = None, repo: Path = REPO) -> dict:
+    """The hook for Claude Code, started without a shell (see hook_entry)."""
+    return hook_entry.exec_entry(repo / "machine_setup.py", ["update", "--notify"], 30, python)
 
 
 def codex_windows_command(python: str | None = None, repo: Path = REPO) -> str:
@@ -61,8 +66,9 @@ def codex_path(home: Path | None = None) -> Path:
     return Path(base) / "hooks.json" if base else (home or Path.home()) / ".codex" / "hooks.json"
 
 
-def merge(settings: dict, command: str, extra: dict | None = None) -> tuple[dict, bool]:
+def merge(settings: dict, hook: dict | str, extra: dict | None = None) -> tuple[dict, bool]:
     """Return (new settings, changed). Replaces an older copy of this hook.
+    hook is a whole entry, or the command of one that runs in a shell.
 
     Works on Claude's settings.json and Codex's hooks.json, which share the
     hooks -> SessionStart -> [{matcher, hooks: [...]}] shape. extra adds keys to
@@ -75,31 +81,42 @@ def merge(settings: dict, command: str, extra: dict | None = None) -> tuple[dict
     groups = hooks.setdefault("SessionStart", [])
     if not isinstance(groups, list):
         raise ValueError('"hooks.SessionStart" in settings.json is not a list')
-    entry = {"type": "command", "command": command, "timeout": 30, **(extra or {})}
-    for g in groups:
-        for h in g.get("hooks", []) if isinstance(g, dict) else []:
-            if isinstance(h, dict) and all(m in str(h.get("command", "")) for m in MARKS):
-                if h == entry:
-                    return new, False
-                h.clear()
-                h.update(entry)
-                return new, True
-    groups.append({"matcher": "startup", "hooks": [entry]})
-    return new, True
+    entry = hook if isinstance(hook, dict) else {"type": "command", "command": hook, "timeout": 30}
+    entry = {**entry, **(extra or {})}
+    before = json.dumps(groups, sort_keys=True)
+    placed = False
+    for g in list(groups):
+        if not (isinstance(g, dict) and isinstance(g.get("hooks"), list)):
+            continue
+        kept = []
+        for h in g["hooks"]:
+            if isinstance(h, dict) and all(m in hook_entry.text(h) for m in MARKS):
+                if placed:
+                    continue             # a second copy, from an older version or another checkout
+                h, placed = entry, True
+            kept.append(h)
+        if g["hooks"] and not kept:
+            groups.remove(g)
+        g["hooks"] = kept
+    if not placed:
+        groups.append({"matcher": "startup", "hooks": [entry]})
+    return new, json.dumps(groups, sort_keys=True) != before
 
 
 def apply(path: Path | None = None, dry_run: bool = False, yes: bool = False,
           inp=input, out=print, command: str | None = None) -> bool:
     from tools.install_rules import ask_yes_no
     path = path or claude_permissions.default_path()
-    command = command or hook_command()
+    hook = command or hook_entry.choose(claude_entry(), hook_command(), out)
     settings = claude_permissions.load(path)
-    new, changed = merge(settings, command)
+    new, changed = merge(settings, hook)
     if not changed:
         out(f"[ok] {path} already has the update-check hook. Nothing to change.")
+        if not command and not dry_run:
+            hook_entry.remember(hook)
         return False
     out(f"Session-start hook to add to {path}:")
-    out(f"  {command}")
+    out(f"  {hook if isinstance(hook, str) else hook_entry.show(hook)}")
     out("At most once a week, it prints one line when a newer release of this setup is out.")
     if dry_run:
         out("Dry run: nothing was written.")
@@ -107,7 +124,11 @@ def apply(path: Path | None = None, dry_run: bool = False, yes: bool = False,
     if not yes and not ask_yes_no("Add it?", inp, out):
         out("  Left settings.json as it was.")
         return False
-    return claude_permissions.write(path, new, out, expected=settings)
+    if not claude_permissions.write(path, new, out, expected=settings):
+        return False
+    if not command:
+        hook_entry.remember(hook)
+    return True
 
 
 def apply_codex(path: Path | None = None, dry_run: bool = False, yes: bool = False,
