@@ -5,6 +5,15 @@ release-please from the Conventional Commit messages on main; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.5.1](https://github.com/strakerc/ai-builder-setup/compare/v1.5.0...v1.5.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **setup:** drop 'all' from the install pick-lists ([#30](https://github.com/strakerc/ai-builder-setup/issues/30)) ([48c3de6](https://github.com/strakerc/ai-builder-setup/commit/48c3de65fef5329cc5b7bb3bc761a3d627837eed))
+* **setup:** never install Docker Desktop without an explicit yes ([#28](https://github.com/strakerc/ai-builder-setup/issues/28)) ([f60cca0](https://github.com/strakerc/ai-builder-setup/commit/f60cca0d86dabd4f7b5656c587df0a54be9adabc))
+* **update:** show the update notice weekly, not every session ([#31](https://github.com/strakerc/ai-builder-setup/issues/31)) ([609ad71](https://github.com/strakerc/ai-builder-setup/commit/609ad7150edfaca3ca665753c315bdc95b97a5b5))
+
 ## [1.5.0](https://github.com/strakerc/ai-builder-setup/compare/v1.4.0...v1.5.0) (2026-12-14)
 
 
