@@ -29,7 +29,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from tools import file_writes, machine_status
+from tools import file_writes, leftovers, machine_status
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO / "version.txt"
@@ -245,6 +245,7 @@ def run_new_offers(repo: Path = REPO, out=print, run=subprocess.run, list_only: 
 def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
     items = machine_status.todos(home)
     machine_status.report(items, repo, out)
+    leftovers.report(leftovers.find(home), out)
     return 1 if any(t.failed for t in items) else 0
 
 

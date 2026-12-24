@@ -43,6 +43,40 @@
 # Names were checked on 2026-11-29: winget ids with `winget show --id <id>`,
 # Homebrew names on formulae.brew.sh.
 
+# ---------------------------------------------------------------- steps
+# The runner's steps that set up an agent, for the README's table of what works
+# in each tool (tools/tool_table.py). claude and codex say what each one gets.
+
+[[step]]
+name = "Working rules"
+command = "rules"
+claude = "Yes"
+codex = "Yes"
+
+[[step]]
+name = "Skills that go with the rules"
+command = "rules"
+claude = "Yes"
+codex = "Yes"
+
+[[step]]
+name = "Permission rules"
+command = "permissions"
+claude = "Yes"
+codex = "No"
+
+[[step]]
+name = "Weekly update notice"
+command = "hook"
+claude = "Yes"
+codex = "Yes, once you trust it with `/hooks` in the CLI"
+
+[[step]]
+name = "Check before each PR merge"
+command = "merge-hook"
+claude = "Yes"
+codex = "No"
+
 # ---------------------------------------------------------------- choices
 # What `fix` explains before each step. kind: each (y/n per missing item),
 # many (pick any by number, or 'none'; there's no 'all'), one (pick one option or 'none').
@@ -624,6 +658,19 @@ winget = "Docker.DockerDesktop"
 detect_path = ["%ProgramFiles%\\Docker\\Docker\\Docker Desktop.exe"]
 requires = ["wsl"]
 manual = "Docker Desktop starts at every sign-in. If you only want it when a project needs it, turn off Settings > General > Start Docker Desktop when you sign in to your computer."
+
+[[item]]
+id = "tear"
+name = "tear (shared agent skill)"
+tier = "optional"
+blurb = "Finds bugs that depend on timing or on the order things happen in, and replays them. Early days (0.3)."
+note = "github.com/anomalyco/tear. This adds only the skill; it adds the test library to a project when you use it there. TypeScript, Rust, Swift and Kotlin."
+[item.mac]
+run = ["npx skills add https://github.com/anomalyco/tear --skill tear -g -y"]
+detect_skill = ["tear"]
+[item.windows]
+run = ["npx.cmd skills add https://github.com/anomalyco/tear --skill tear -g -y"]
+detect_skill = ["tear"]
 
 # ---------------------------------------------------------------- optional, paid
 

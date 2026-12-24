@@ -15,6 +15,7 @@ and a few files both of them use:
 | [`LESSONS.md`](LESSONS.md) | Things that cost time once |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release (see [Staying up to date](#staying-up-to-date)) |
 | [`tests/`](tests/) | Unit tests: `python -m unittest discover -s tests -t .` |
+| [`evals/`](evals/ship_pr/README.md) | Behavior tests that run Claude on sample requests; each run costs usage |
 
 ## Already set up? Update
 
@@ -84,7 +85,7 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 2. **Install it.** `fix` walks through each choice in turn: y/n for each
    missing core tool, then pick-lists for coding tools (Claude, Codex,
    OpenCode, Zed, Orca), optional extras (Docker, which asks y/n once more
-   after you pick it), and paid tools (Cursor,
+   after you pick it, and tear, a bug-finding skill), and paid tools (Cursor,
    CodeRabbit), then a secrets manager (Bitwarden by default, 1Password,
    Infisical, or none), then, on Windows, which shell Windows Terminal opens
    (PowerShell 7 by default, or leave it), then shell history (the built-in Ctrl+R by default,
@@ -174,6 +175,24 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 
 Every step takes `--dry-run`, and every step is safe to run again.
 
+### What works in each tool
+
+Some of this only exists in one agent. A "No" means that tool doesn't get it.
+
+<!-- tool-table:start -->
+| What | Claude Code | Codex |
+|---|---|---|
+| Working rules (`rules`) | Yes | Yes |
+| Skills that go with the rules (`rules`) | Yes | Yes |
+| Permission rules (`permissions`) | Yes | No |
+| Weekly update notice (`hook`) | Yes | Yes, once you trust it with `/hooks` in the CLI |
+| Check before each PR merge (`merge-hook`) | Yes | No |
+| find-skills (shared agent skill) | Yes | Yes |
+| Matt Pocock's skills (Claude Code plugin) | Yes | No |
+| Impeccable (Claude Code plugin) | Yes | No |
+| tear (shared agent skill) | Yes | Yes |
+<!-- tool-table:end -->
+
 ## Staying up to date
 
 This setup is released with version numbers. Each release has a section in
@@ -198,7 +217,9 @@ python machine_setup.py update
    the permission rules, the session-start hook (in Claude Code or Codex) and
    the merge hook. It only lists the ones this machine already has, each with
    its command and who runs it. `update --status` shows just this list, and
-   `check` ends with it too.
+   `check` ends with it too. Below it come leftovers from earlier versions,
+   such as a skill that loads twice or a hook whose file is gone, each with how
+   to fix it. The setup never moves or deletes those itself.
 4. Offers the tools this machine doesn't have, the same way `fix` does:
    new ones a release added, and ones you never answered. It goes by what's
    on the machine now, so something you installed by hand counts. It skips

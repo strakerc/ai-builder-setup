@@ -145,7 +145,8 @@ Node.js, Mermaid CLI, dbmate, libpq, tmux, Bun, Firefox, VS Code, Ghostty,
 the find-skills skill, and the Matt Pocock and Impeccable Claude Code
 plugins. It then offers, as explained pick-lists you can skip, the coding
 tools (Claude, Codex, OpenCode, Zed, Orca), optional extras (Docker
-Desktop, which asks y/n once more after you pick it),
+Desktop, which asks y/n once more after you pick it, and tear, a skill that
+finds timing bugs),
 paid tools (Cursor, CodeRabbit), a secrets manager
 (Bitwarden by default, 1Password, Infisical, or none), and shell history.
 The full list, with the Homebrew name for each, is [`catalog.toml`](../catalog.toml).
