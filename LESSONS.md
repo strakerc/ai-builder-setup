@@ -17,6 +17,10 @@ Things that cost time once, written down so they don't again.
 - **Vendor a skill only when there's no plugin for it.** A copied skill
   stops getting fixes. When you do copy one, add a `SOURCE.md` next to it
   that names the upstream repo and commit, so it can be updated later.
+- **Quote a skill's description.** In YAML without quotes, ` #` starts a
+  comment, so the rest of the description is dropped, and `: ` can make a
+  strict parser refuse the file. Wrap it in double quotes, and escape any `"`
+  or `\` inside. `tests/test_skills.py` checks the skills here.
 
 ## Claude Code hooks
 
@@ -46,11 +50,12 @@ Things that cost time once, written down so they don't again.
 - **Merged branches pile up on the remote.** Removing a worktree and its
   local branch leaves the remote branch behind, so delete that as part of the
   same cleanup.
-- **Agents can upload PR images with `gh --attach`.** Committing screenshots
-  to a side branch leaves them in history, and asking a person to drag them
-  into the PR stalls the work. `gh pr create` and `gh pr edit` take
-  `--attach <file>` (gh 2.99+) and rewrite the body's image references to the
-  uploads. See "Screenshots and video" in `shared/rules.md`.
+- **Agents can upload PR images with `gh --attach`.** `gh pr create` and
+  `gh pr edit` take `--attach <file>` (gh 2.99+) and rewrite the body's image
+  references to the uploads, so nobody has to drag files into the PR. Where
+  that isn't available, a separate branch for the images works too, as long as
+  it's kept. An earlier rule here banned that, and agents stopped to ask for an
+  exception on every PR. See "Screenshots and video" in `shared/rules.md`.
 
 ## Deploys
 
@@ -58,6 +63,23 @@ Things that cost time once, written down so they don't again.
   printed a drift warning that a trimmed view of the output (`tail`, `head`,
   `grep`) hid. For deploys, migrations and releases, write the output to a
   file and read all of it before calling the step done.
+
+## Windows
+
+- **Replacing a file can fail while another program has it open.** An antivirus
+  scan, the search indexer or another installer holds a file for a moment, and
+  Python's `os.replace` then raises `PermissionError`. Retry only that error,
+  only on Windows, for about a second, and check before each retry that nobody
+  else changed the file. `tools/file_writes.py` does this. A lock file that
+  another program holds on purpose needs a longer wait, up to 30 seconds.
+
+## Screenshots
+
+- **Headless Chrome can catch the wrong frame of a paused animation.** It runs
+  `transform` and `opacity` animations on a separate thread, which hears about
+  a pause or a seek late, so the same shot differs from run to run. Pausing
+  earlier doesn't help. Start Chrome with `--disable-threaded-animation` when
+  frames must match.
 
 ## Auto mode
 

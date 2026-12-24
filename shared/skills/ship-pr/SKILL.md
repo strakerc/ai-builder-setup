@@ -1,6 +1,6 @@
 ---
 name: ship-pr
-description: How to land a pull request safely. Use when merging a PR, landing a stack of PRs, handling a failed, pending or flaky CI check, approving a waiting workflow run, deploying a merge, or cleaning up branches after a merge.
+description: "How to land a pull request safely. Use when merging a PR, landing a stack of PRs, handling a failed, pending or flaky CI check, approving a waiting workflow run, deploying a merge, or cleaning up branches after a merge."
 ---
 
 # Ship a pull request
@@ -123,3 +123,10 @@ Following a deploy:
   couldn't verify past it.
 - If a deploy fails, or the check still shows the old version, stop and
   report with links. Don't roll back or redeploy without a yes.
+
+Versions:
+
+- A release that completes something significant can take a new major version
+  even when nothing breaks, if the person agrees. With release-please, put
+  `Release-As: 2.0.0` in the merge commit's message. Don't use `feat!:` or
+  `BREAKING CHANGE` for it, since nothing breaks.

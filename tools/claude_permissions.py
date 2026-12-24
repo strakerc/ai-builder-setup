@@ -20,6 +20,8 @@ import shutil
 import time
 from pathlib import Path
 
+from tools.file_writes import retry_locked
+
 SHELL_TOOLS = ("Bash", "PowerShell")
 
 # Commands Claude may run without a prompt, for both shell tools.
@@ -174,8 +176,7 @@ def apply(path: Path | None = None, dry_run: bool = False, out=print) -> dict[st
         out(text.rstrip("\n"))
         out("Dry run: nothing was written.")
         return added
-    write(path, new, out)
-    return added
+    return added if write(path, new, out, expected=settings) else {}
 
 
 def write(path: Path, settings: dict, out=print, expected: dict | None = None) -> bool:
@@ -206,6 +207,13 @@ def write(path: Path, settings: dict, out=print, expected: dict | None = None) -
     if not unchanged():
         tmp.unlink()
         return False
-    os.replace(tmp, path)
+    try:
+        written = retry_locked(lambda: os.replace(tmp, path), unchanged)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+    if not written:
+        tmp.unlink(missing_ok=True)
+        return False
     out(f"Wrote {path}. Start a new Claude session to pick it up.")
     return True
