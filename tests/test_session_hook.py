@@ -33,6 +33,25 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(len(moved["hooks"]["SessionStart"]), 1)
         self.assertEqual(moved["hooks"]["SessionStart"][0]["hooks"][0]["command"], other)
 
+    def test_entry_without_a_shell_replaces_the_shell_one(self):
+        old, _ = sh.merge({}, CMD)
+        entry = sh.claude_entry("/py dir/python3", repo=Path("/x"))
+        new, changed = sh.merge(old, entry)
+        self.assertTrue(changed)
+        self.assertEqual(new["hooks"]["SessionStart"], [{"matcher": "startup", "hooks": [entry]}])
+        self.assertEqual(entry["args"], ["-I", str(Path("/x/machine_setup.py")), "update", "--notify"])
+        self.assertEqual(sh.merge(new, entry), (new, False))
+
+    def test_second_copy_is_removed_and_neighbours_kept(self):
+        other = {"type": "command", "command": "echo hi"}
+        ours = {"type": "command", "command": CMD.replace("/x/", "/old/"), "timeout": 30}
+        settings = {"hooks": {"SessionStart": [{"hooks": [other, ours]}, {"matcher": "startup", "hooks": [ours]}]}}
+        new, changed = sh.merge(settings, CMD)
+        self.assertTrue(changed)
+        self.assertEqual(new["hooks"]["SessionStart"],
+                         [{"hooks": [other, {"type": "command", "command": CMD, "timeout": 30}]}])
+        self.assertEqual(sh.merge(new, CMD), (new, False))
+
     def test_command_uses_forward_slashes(self):
         cmd = sh.hook_command("C:\\Python313\\python.exe", repo=Path("C:/Users/me/Code/setup"), windows=True)
         self.assertNotIn("\\", cmd)

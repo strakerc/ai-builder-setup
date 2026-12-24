@@ -95,9 +95,13 @@ def read_text(path: Path) -> str:
         return f.read()
 
 
-def write_text(path: Path, text: str) -> None:
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+def write_text(path: Path, text: str, old: str | None = None) -> bool:
+    """Write the file. False, with nothing written, when it was locked and no
+    longer holds old (by default, what it holds now) once the lock cleared."""
+    # terminal_default also runs as a script of its own, when tools/ isn't a package on the path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from tools import file_writes
+    return file_writes.write_text(path, text, None if old is None else lambda: read_text(path) == old)
 
 
 def existing(paths: list[Path] | None = None) -> list[Path]:
@@ -152,7 +156,10 @@ def apply(dry_run: bool = False, paths: list[Path] | None = None, out=print) -> 
         stamp = time.strftime("%Y%m%d-%H%M%S")
         bak = path.with_name(f"{path.name}.bak-{stamp}")
         shutil.copy2(path, bak)
-        write_text(path, with_default(text, guid))
+        if not write_text(path, with_default(text, guid), text):
+            out(f"{path}: another program changed it just now; left it alone. Run this again.")
+            code = 1
+            continue
         out(f"{path}: default changed from {was} to PowerShell 7. Backup: {bak.name}")
     return code
 

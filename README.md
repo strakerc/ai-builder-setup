@@ -136,7 +136,9 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    this, not Claude**, because it writes `~/.claude/settings.json` and, if
    Codex is set up, `~/.codex/hooks.json`. It adds a session-start hook that
    checks GitHub at most once a week, prints one line when a newer release is
-   out, and prints nothing otherwise:
+   out, and prints nothing otherwise. The step first has Claude Code run a
+   harmless test hook, to check that it can start hooks without a shell. If
+   it can't, the hook is added as a shell command instead:
 
    ```powershell
    python machine_setup.py hook
@@ -152,9 +154,12 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    command Claude types. When the command merges a PR (`gh pr merge`, or
    `gh api` on a PR's merge endpoint), the hook blocks a merge that isn't
    pinned to a commit, is behind its base, or uses `--admin` or
-   `--delete-branch`. It asks the person about any check that failed, is
-   pending or was cancelled, and when it can't reach GitHub or can't tell
-   which repository the merge is for. Other commands pass straight through:
+   `--delete-branch`. On a base with a merge queue, being behind is fine and
+   only a conflict is blocked. It asks the person about any check that failed,
+   is pending or was cancelled, about a PR with no checks when the repo
+   requires some or the branch was just pushed, and when it can't reach GitHub
+   or can't tell which repository the merge is for. Other commands pass
+   straight through:
 
    ```powershell
    python machine_setup.py merge-hook
@@ -162,8 +167,11 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
 
    It backs up the merge rules in `ship-pr`; it doesn't replace them. It sees only the
    command Claude types, so a script that merges by itself gets past it, and
-   it does nothing in Codex. To turn it off, delete its entry under
-   `PreToolUse` in `~/.claude/settings.json`.
+   it does nothing in Codex. If Python moves (after an upgrade, say) or you move
+   this repo's folder, the hook can't start, and Claude Code 2.1.295 or newer
+   then blocks `gh` commands until you run this step again. To turn the hook off, delete its entries
+   under `PreToolUse` in `~/.claude/settings.json`; each one ends in
+   `--from-ai-builder-setup`.
 
 Every step takes `--dry-run`, and every step is safe to run again.
 
