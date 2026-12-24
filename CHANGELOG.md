@@ -5,6 +5,19 @@ release-please from the Conventional Commit messages on main; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.6.0](https://github.com/strakerc/ai-builder-setup/compare/v1.5.1...v1.6.0) (2026-12-24)
+
+
+### Features
+
+* **rules:** new document and review rules, screenshot fallback ([#34](https://github.com/strakerc/ai-builder-setup/issues/34)) ([0066335](https://github.com/strakerc/ai-builder-setup/commit/00663357c33a41283a10c45a29adf218869f7f56))
+* **setup:** report leftovers, offer tear, test docs and ship-pr ([#35](https://github.com/strakerc/ai-builder-setup/issues/35)) ([093d518](https://github.com/strakerc/ai-builder-setup/commit/093d5185dc9f6dc752aeb84ad2a7f5bebcee04d6))
+
+
+### Bug Fixes
+
+* **hooks:** start without a shell, know queues and missing checks ([#33](https://github.com/strakerc/ai-builder-setup/issues/33)) ([c3e2f07](https://github.com/strakerc/ai-builder-setup/commit/c3e2f070b45bc8ba51816239e953d42d15205434))
+
 ## [1.5.1](https://github.com/strakerc/ai-builder-setup/compare/v1.5.0...v1.5.1) (2026-12-24)
 
 
