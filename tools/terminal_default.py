@@ -96,8 +96,13 @@ def read_text(path: Path) -> str:
 
 
 def write_text(path: Path, text: str) -> None:
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    def write() -> None:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    # terminal_default also runs as a script of its own, when tools/ isn't a package on the path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from tools.file_writes import retry_locked
+    retry_locked(write)
 
 
 def existing(paths: list[Path] | None = None) -> list[Path]:

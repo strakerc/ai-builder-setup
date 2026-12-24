@@ -78,7 +78,11 @@ These apply in every repo unless the repo's own instructions say otherwise.
     it.
   - Show the person the files and the new body before uploading. An upload is
     reachable by its link, so on a public repo anyone can see it.
-  - Don't commit screenshots or push them to a side branch.
+  - Where `--attach` isn't available, such as in a cloud session, commit the
+    images to a branch of their own, never the PR's branch, and link them as
+    `https://github.com/<owner>/<repo>/blob/<branch>/<file>?raw=true`. That
+    needs no exception from the person, only the same look at the files first.
+    Keep the branch: deleting it breaks the images.
 - Pass free text (a title, a body, a comment, a commit message) through a
   file, with `--body-file` or `-F`. Write the file with a quoted heredoc
   (`<<'END'`) in bash or zsh, or a single-quoted here-string (`@'` ... `'@`)
@@ -129,6 +133,12 @@ These apply in every repo unless the repo's own instructions say otherwise.
   silently ignoring it.
 - Treat findings about the spec or design differently from findings about the
   code: a spec finding may need a decision from the person, not a code change.
+- Once the person says to merge when CI passes, stop polishing: answer new
+  minor findings on their thread, and don't rerun long local checks for
+  wording changes.
+- When a reviewer keeps finding new edge cases in the same heuristic, fix one
+  round, then ask the person whether to keep going. Write down what's left as
+  known limits.
 - If the repo uses CodeRabbit, read its summary comment yourself: it edits
   that one comment in place rather than posting a new one. A rating or check
   result in it counts only when it names the PR's current head commit.
@@ -174,6 +184,12 @@ hold even without it:
   whole document.
 - A yes to the wording isn't a yes to overwrite someone else's edits or to
   publish a draft.
+- If someone else saved it in the last 15 minutes, or the person said it's in
+  use, say who and when, and write only after a yes.
+- Leave text that has a comment attached exactly as it is, or the comment comes
+  loose. If the change needs that text, say so and wait for a yes.
+- In a section other people fill in (an owner's status, a review's verdict),
+  write what was measured and leave the judgment to them.
 - After the write, read it back and check that nothing outside your change
   moved.
 

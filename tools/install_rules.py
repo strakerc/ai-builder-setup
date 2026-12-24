@@ -49,6 +49,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools.file_writes import retry_locked
+
 START = "<!-- machine-setup:rules:start -->"
 END = "<!-- machine-setup:rules:end -->"
 VERSION_PREFIX = "<!-- machine-setup:rules:version"
@@ -165,10 +167,16 @@ def read_text(path: Path) -> str | None:
         return f.read()
 
 
-def write_text(path: Path, text: str) -> None:
+def write_text(path: Path, text: str) -> bool:
+    """Write the file. False, with nothing written, when Windows had it locked
+    and someone else changed it before the lock cleared."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    before = read_text(path)
+
+    def write() -> None:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+    return retry_locked(write, lambda: read_text(path) == before)
 
 
 def backup(path: Path) -> Path:
@@ -256,10 +264,12 @@ def install(targets: list[Path] | None = None, rules: str | None = None,
         if read_text(path) != old:
             out(f"  {path} changed while you were deciding; left it as it is. Run this again.")
             continue
-        changed.append(path)
         if old is not None:
             out(f"Backed up {path} to {backup(path)}")
-        write_text(path, new)
+        if not write_text(path, new):
+            out(f"  {path} changed while it was being written; left it as it is. Run this again.")
+            continue
+        changed.append(path)
         out(f"Wrote rules to {path}")
     if dry_run:
         out("Dry run: no rules file was written.")
@@ -336,10 +346,12 @@ def install_skills(home: Path | None = None, skills_dir: Path = SKILLS_DIR, dry_
         if read_text(dest) != old:
             out(f"  {dest} changed while you were deciding; left it as it is. Run this again.")
             continue
-        changed.append(dest)
         if old is not None:
             out(f"Backed up {dest} to {backup(dest)}")
-        write_text(dest, new)
+        if not write_text(dest, new):
+            out(f"  {dest} changed while it was being written; left it as it is. Run this again.")
+            continue
+        changed.append(dest)
         out(f"Wrote skill to {dest}")
     if dry_run and changed:
         out("Dry run: no skill was written.")
