@@ -5,6 +5,8 @@ from pathlib import Path
 
 from tools import releases as rel
 
+WEEK = 7 * 24 * 60 * 60
+
 CHANGELOG = """# Changelog
 
 ## [1.2.0](https://example.invalid/compare/v1.1.0...v1.2.0) (2026-12-20)
@@ -91,18 +93,54 @@ class RepoTests(unittest.TestCase):
         self.assertIn("v1.1.0", lines[0])
         self.assertIn("v1.0.0", lines[0])
 
-    def test_notify_checks_network_once_a_day(self):
-        rel.notify(self.repo, self.home, now=1e9, out=quiet)
+    def test_notify_speaks_once_a_week(self):
+        lines = []
+        rel.notify(self.repo, self.home, now=1e9, out=lines.append)
+        rel.notify(self.repo, self.home, now=1e9 + WEEK - 1, out=lines.append)
+        self.assertEqual(len(lines), 1)
         self.assertEqual(rel.load_state(self.home)["last_check"], 1e9)
-        rel.notify(self.repo, self.home, now=1e9 + 60, out=quiet)
-        self.assertEqual(rel.load_state(self.home)["last_check"], 1e9)
+        rel.notify(self.repo, self.home, now=1e9 + WEEK, out=lines.append)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(rel.load_state(self.home)["last_check"], 1e9 + WEEK)
 
-    def test_notify_failed_fetch_still_waits_a_day(self):
+    def test_notify_status_line_waits_a_week_too(self):
+        git(self.repo, "pull", "-q", "--ff-only")
+        lines = []
+        for now in (1e9, 1e9 + 60):
+            rel.notify(self.repo, self.home, now=now, out=lines.append,
+                       status=lambda _h: [rel.machine_status.Todo("rules", "w", "c", False)])
+        self.assertEqual(len(lines), 1)
+
+    def test_notify_failed_fetch_still_waits_a_week(self):
         calls = []
         fail = lambda r: calls.append(r) or False
         rel.notify(self.repo, self.home, now=1e9, out=quiet, fetch=fail)
-        rel.notify(self.repo, self.home, now=1e9 + 60, out=quiet, fetch=fail)
+        rel.notify(self.repo, self.home, now=1e9 + WEEK - 1, out=quiet, fetch=fail)
         self.assertEqual(len(calls), 1)
+
+    def test_notify_claims_the_week_before_fetching(self):
+        seen = []
+        rel.notify(self.repo, self.home, now=1e9, out=quiet,
+                   fetch=lambda _r: seen.append(rel.load_state(self.home).get("last_check")))
+        self.assertEqual(seen, [1e9])
+
+    def test_notify_ignores_an_unusable_last_check(self):
+        for stored in (1e9 + 60, float("nan"), "yesterday", None):
+            with self.subTest(stored=stored):
+                rel.save_state({"last_check": stored, "rules_version": "v1.0.0"}, self.home)
+                lines = []
+                rel.notify(self.repo, self.home, now=1e9, out=lines.append)
+                self.assertEqual(len(lines), 1)
+                self.assertEqual(rel.load_state(self.home), {"last_check": 1e9, "rules_version": "v1.0.0"})
+
+    def test_notify_for_check_looks_every_time_and_keeps_the_hooks_week(self):
+        calls, lines = [], []
+        rel.notify(self.repo, self.home, now=1e9, out=quiet)
+        for _ in range(2):
+            rel.notify(self.repo, self.home, now=1e9 + 60, out=lines.append, weekly=False,
+                       fetch=lambda r: calls.append(r) or True)
+        self.assertEqual((len(calls), len(lines)), (2, 2))
+        self.assertEqual(rel.load_state(self.home)["last_check"], 1e9)
 
     def test_notify_dry_run_fetches_and_writes_nothing(self):
         calls = []

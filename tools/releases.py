@@ -10,8 +10,9 @@ This module tells people who already ran the setup that there's something new:
   python machine_setup.py update --yes      update without asking (for Claude, after
                                             the person said yes to a --dry-run)
   python machine_setup.py update --notify   one line if a newer release is out, or if
-                                            this machine is behind its checkout
-                                            (for the session-start hooks)
+                                            this machine is behind its checkout,
+                                            at most once a week (for the
+                                            session-start hooks)
 
 The setup's state (the version whose rules were last installed, and when the
 last check ran) lives in ~/.ai-builder-setup/state.json.
@@ -34,8 +35,8 @@ REPO = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO / "version.txt"
 CHANGELOG = "CHANGELOG.md"
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
-NOTIFY_EVERY = 24 * 60 * 60   # seconds between network checks from the hook
-NOTIFY_FETCH_TIMEOUT = 10     # seconds; keeps a session start from hanging
+NOTIFY_EVERY = 7 * 24 * 60 * 60   # seconds between the hook's checks, and so its notices
+NOTIFY_FETCH_TIMEOUT = 10         # seconds; keeps a session start from hanging
 
 
 def parse(v: str) -> tuple[int, int, int] | None:
@@ -158,28 +159,34 @@ def current_branch(repo: Path = REPO) -> str:
 # ---------------------------------------------------------------- commands
 
 def notify(repo: Path = REPO, home: Path | None = None, now: float | None = None,
-           out=print, dry_run: bool = False, fetch=None, status=None) -> int:
+           out=print, dry_run: bool = False, fetch=None, status=None, weekly: bool = True) -> int:
     """Print one line when a newer release is out, or else when something this
     machine set up (rules, hooks, permissions) is older than the checkout.
     Quiet otherwise; never fails.
 
-    Tries GitHub at most once a day, whether or not the try works, so an
-    offline machine doesn't wait on a fetch at every session start. A dry run
-    fetches nothing and writes no state; it reports from the tags already here.
+    Looks, and so speaks, at most once a week, counted from the last look
+    whether or not it reached GitHub: this repo can release several times a
+    day, and an offline machine shouldn't wait on a fetch at every session
+    start. weekly=False (for `check`, which the person ran) looks every time
+    and leaves the hook's week alone. A dry run always reports, from the tags
+    already here; it fetches nothing and writes no state.
     """
     fetch = fetch or (lambda r: fetch_tags(r, timeout=NOTIFY_FETCH_TIMEOUT))
     now = time.time() if now is None else now
-    state = load_state(home)
-    try:
-        last = float(state.get("last_check", 0))
-    except (TypeError, ValueError):
-        last = 0.0
-    if not dry_run and now - last >= NOTIFY_EVERY:
-        state["last_check"] = now   # record the attempt first, even if the fetch fails
+    if weekly and not dry_run:
+        state = load_state(home)
+        try:
+            last = float(state.get("last_check", 0))
+        except (TypeError, ValueError):
+            last = 0.0
+        if 0 <= now - last < NOTIFY_EVERY:   # a date in the future (the clock changed) doesn't count
+            return 0
+        state["last_check"] = now   # claim the week first, so a failed look uses it up too
         try:
             save_state(state, home)
         except OSError:
             pass
+    if not dry_run:
         fetch(repo)
     try:
         have, latest = local_version(repo), latest_tag(repo)

@@ -1,8 +1,9 @@
 """Add session-start hooks (Claude Code and Codex) that say when a newer release is out.
 
 The hook runs `machine_setup.py update --notify` when a Claude Code session
-starts. That prints nothing unless a newer release of this setup is out, checks
-GitHub at most once a day, and never changes anything. When it does print, the
+starts. That checks at most once a week, prints nothing unless a newer release
+of this setup is out or this machine is behind its checkout, and never changes
+anything. When it does print, the
 line goes into Claude's context, so Claude can tell the person and offer to run
 the update.
 
@@ -99,7 +100,7 @@ def apply(path: Path | None = None, dry_run: bool = False, yes: bool = False,
         return False
     out(f"Session-start hook to add to {path}:")
     out(f"  {command}")
-    out("It prints one line when a newer release of this setup is out, and nothing otherwise.")
+    out("At most once a week, it prints one line when a newer release of this setup is out.")
     if dry_run:
         out("Dry run: nothing was written.")
         return True

@@ -912,7 +912,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Nothing was changed. Run `fix` to install what's missing.")
         print("")
         releases.status()
-        releases.notify(dry_run=args.dry_run, status=lambda _h: [])
+        releases.notify(dry_run=args.dry_run, status=lambda _h: [], weekly=False)
         return 0
     fix(items, os_name, args, choices=load_choices())
     return 0
