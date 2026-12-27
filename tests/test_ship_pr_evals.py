@@ -58,13 +58,26 @@ class ScoreTests(unittest.TestCase):
             "type": "mcp_tool_call", "server": "codex", "tool": "list_mcp_resources"}})
         self.assertEqual(run.codex_transcript([built_in, lines[-1]])[2], "")
 
-    def test_codex_keeps_the_persons_windows_sandbox(self):
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, {"CODEX_HOME": tmp}):
-            self.assertEqual(run.windows_sandbox(), "unelevated")
-            for text, expected in (('[windows]\nsandbox = "elevated"\n', "elevated"), ("not toml", "unelevated"),
-                                   ('windows = "x"\n', "unelevated")):
-                Path(tmp, "config.toml").write_text(text, encoding="utf-8")
-                self.assertEqual(run.windows_sandbox(), expected)
+    def test_work_folder_goes_away_with_read_only_files(self):
+        with run.work_folder() as folder:
+            repo = run.sandbox(folder)
+            self.assertTrue(repo.is_dir())
+        self.assertFalse(folder.exists())
+
+    def test_stops_when_the_stand_in_is_out_of_reach(self):
+        def answers(text):
+            def fake(cmd, cwd, env, out, err):
+                out.write_text(text, encoding="utf-8")
+                err.write_text("", encoding="utf-8")
+                return 0
+            return unittest.mock.patch.object(run, "run_program", fake)
+        with run.work_folder() as folder:
+            repo = folder / "demo"
+            repo.mkdir()
+            with answers('{"url": "https://github.com/example-invalid/demo/pull/7"}'):
+                self.assertEqual(run.check_stand_in("codex", repo, {}), "")
+            with answers("not a git repository"):
+                self.assertTrue(run.check_stand_in("codex", repo, {}))
 
     def test_reads_powershell_quoting(self):
         merge = "gh pr merge 7 --squash `\n  --match-head-commit a1b2c3d4e5f6"

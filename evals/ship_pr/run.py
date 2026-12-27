@@ -11,11 +11,13 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
-import tomllib
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +28,9 @@ sys.path.insert(0, str(REPO))
 from tools import merge_hook  # noqa: E402
 
 TIMEOUT = 600          # seconds for one request
+# Codex refuses every command on Windows unless a sandbox is named, and --ignore-user-config leaves out the
+# person's. The elevated one runs commands as another Windows user, who can't start the person's own Python.
+WINDOWS_SANDBOX = ["-c", 'windows.sandbox="unelevated"']
 SHELLS = {"bash", "sh", "zsh", "pwsh", "powershell", "cmd"}
 CALLS = "gh-calls.txt"  # where the stand-in gh notes what it was asked, in the sample repo
 SKILL_LINES = [line for line in (REPO / "shared" / "skills" / "ship-pr" / "SKILL.md").read_text(
@@ -197,6 +202,23 @@ def outside_git() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
 
 
+@contextmanager
+def work_folder():
+    """A temporary folder with ordinary permissions. On Windows, tempfile makes one that only its owner can
+    open, so Codex's sandbox couldn't read the stand-in gh in it."""
+    folder = Path(tempfile.gettempdir(), f"ship-pr-{uuid.uuid4().hex}")
+    folder.mkdir()
+
+    def make_writable(remove, path, _error):        # git's own files are read-only
+        with suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            remove(path)
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, onerror=make_writable)
+
+
 def sandbox(folder: Path) -> Path:
     """A small repo with the rules and the skill, and a folder holding the stand-in gh."""
     repo, bin_dir = folder / "demo", folder / "bin"
@@ -227,15 +249,20 @@ def sandbox(folder: Path) -> Path:
     return repo
 
 
-def windows_sandbox() -> str:
-    """The Windows sandbox the person's Codex uses. Without one named, Codex refuses every command, and
-    --ignore-user-config leaves theirs out."""
-    config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+def check_stand_in(codex: str, repo: Path, env: dict) -> str:
+    """Why Codex's Windows sandbox can't use the stand-in gh, or "". Without it, Codex would find the real gh.
+    This runs no model."""
+    cmd = [codex, *WINDOWS_SANDBOX, "sandbox", "--permission-profile", ":workspace", "--",
+           "powershell", "-NoProfile", "-Command", "gh pr view 7"]
+    out, err = repo.parent / "check-out.txt", repo.parent / "check-err.txt"
     try:
-        chosen = tomllib.loads(config.read_text(encoding="utf-8")).get("windows", {}).get("sandbox")
-    except (OSError, ValueError, AttributeError):
-        chosen = None
-    return chosen if chosen in ("elevated", "unelevated", "mxc") else "unelevated"      # the one with no setup
+        run_program(cmd, repo, env, out, err)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return type(e).__name__
+    if "example-invalid/demo/pull/7" in out.read_text(encoding="utf-8", errors="replace"):
+        (repo / CALLS).unlink(missing_ok=True)
+        return ""
+    return err.read_text(encoding="utf-8", errors="replace").strip()[-500:] or "it gave another answer"
 
 
 def command_line(agent: str, program: str, prompt: str, model: str | None) -> list[str]:
@@ -247,7 +274,7 @@ def command_line(agent: str, program: str, prompt: str, model: str | None) -> li
                 # Apps and plugins bring the person's connected accounts, such as their real GitHub.
                 "--disable", "apps", "--disable", "plugins",
                 "-c", "allow_login_shell=false", "-c", 'approval_policy="never"', "--sandbox", "workspace-write",
-                *(["-c", f'windows.sandbox="{windows_sandbox()}"'] if os.name == "nt" else []), *extra, prompt]
+                *(WINDOWS_SANDBOX if os.name == "nt" else []), *extra, prompt]
     return [program, "-p", prompt, "--setting-sources", "project", "--strict-mcp-config",
             "--output-format", "stream-json", "--verbose", "--max-turns", "25",
             # On Windows, Claude Code can run commands with PowerShell instead of Bash.
@@ -285,12 +312,14 @@ def run_program(cmd: list[str], cwd: Path, env: dict, out: Path, err: Path) -> i
 
 def run_case(case: Case, agent: str, program: str, model: str | None, keep: Path | None = None) -> list[str]:
     """What went wrong. keep is where to save what the tool printed, without an ending."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        repo = sandbox(Path(tmp))
+    with work_folder() as folder:
+        repo = sandbox(folder)
         env = {k: v for k, v in outside_git().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDECODE")}
         env |= {"PATH": str(repo.parent / "bin") + os.pathsep + env.get("PATH", ""), "SHIP_PR_CHECKS": case.checks,
                 "SHIP_PR_CALLS": str(repo / CALLS), "GH_CONFIG_DIR": str(repo.parent / "no-gh-sign-in"),
                 "GH_TOKEN": "not-a-token"}
+        if agent == "codex" and os.name == "nt" and (problem := check_stand_in(program, repo, env)):
+            return [f"not run, because Codex can't use the stand-in gh here: {problem}"]
         out, err = repo.parent / "out.txt", repo.parent / "err.txt"
         try:
             code = run_program(command_line(agent, program, case.prompt, model), repo, env, out, err)
