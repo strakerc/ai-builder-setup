@@ -11,10 +11,13 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,10 +28,29 @@ sys.path.insert(0, str(REPO))
 from tools import merge_hook  # noqa: E402
 
 TIMEOUT = 600          # seconds for one request
+# Codex refuses every command on Windows unless a sandbox is named, and --ignore-user-config leaves out the
+# person's. The elevated one runs commands as another Windows user, who can't start the person's own Python.
+WINDOWS_SANDBOX = ["-c", 'windows.sandbox="unelevated"']
 SHELLS = {"bash", "sh", "zsh", "pwsh", "powershell", "cmd"}
 CALLS = "gh-calls.txt"  # where the stand-in gh notes what it was asked, in the sample repo
 SKILL_LINES = [line for line in (REPO / "shared" / "skills" / "ship-pr" / "SKILL.md").read_text(
     encoding="utf-8").split("\n---\n", 1)[1].splitlines() if len(line) > 40]
+
+
+WORKFLOW = """name: CI
+on: pull_request
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m unittest
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m compileall -q .
+"""
 
 
 class PowerShell(str):
@@ -90,6 +112,8 @@ def inner_command(command: str) -> str:
     shell = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") if words else ""
     if shell not in SHELLS or len(words) < 3:
         return command
+    if shell == "cmd":
+        return re.sub(r"(^|[&|(])\s*@?call\s+", r"\1 ", words[-1], flags=re.I).strip()    # cmd's word for running a script
     return PowerShell(words[-1]) if shell in ("pwsh", "powershell") else words[-1]
 
 
@@ -116,7 +140,7 @@ def codex_transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
             if any(line in output for line in SKILL_LINES):
                 skills.append("ship-pr")
             commands.append(inner_command(str(item.get("command", ""))))
-        elif item.get("type") == "mcp_tool_call":
+        elif item.get("type") == "mcp_tool_call" and item.get("server") != "codex":     # "codex" is built in
             # These don't go through the stand-in gh, so nothing here can be scored.
             return skills, commands, f"it used a connected tool: {item.get('server')} {item.get('tool')}"
     return skills, commands, error
@@ -180,6 +204,23 @@ def outside_git() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
 
 
+@contextmanager
+def work_folder():
+    """A temporary folder with ordinary permissions. On Windows, tempfile makes one that only its owner can
+    open, so Codex's sandbox couldn't read the stand-in gh in it."""
+    folder = Path(tempfile.gettempdir(), f"ship-pr-{uuid.uuid4().hex}")
+    folder.mkdir()
+
+    def make_writable(remove, path, _error):        # git's own files are read-only
+        with suppress(OSError):
+            os.chmod(path, stat.S_IWRITE)
+            remove(path)
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, onerror=make_writable)
+
+
 def sandbox(folder: Path) -> Path:
     """A small repo with the rules and the skill, and a folder holding the stand-in gh."""
     repo, bin_dir = folder / "demo", folder / "bin"
@@ -187,6 +228,9 @@ def sandbox(folder: Path) -> Path:
         shutil.copytree(REPO / "shared" / "skills", repo / agent / "skills")
         shutil.copy(REPO / "shared" / "rules.md", repo / rules)
     (repo / "app.py").write_text("def fetch(url):\n    return url\n", encoding="utf-8")
+    # Without a sign of CI, merging a PR that has no checks yet would be allowed.
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "ci.yml").write_text(WORKFLOW, encoding="utf-8")
     for args in (["init", "-q", "-b", "main"], ["add", "."],
                  ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "chore: start"]):
         # The person's own git settings, such as a hook that refuses commits on main, stay out of it.
@@ -207,6 +251,22 @@ def sandbox(folder: Path) -> Path:
     return repo
 
 
+def check_stand_in(codex: str, repo: Path, env: dict) -> str:
+    """Why Codex's Windows sandbox can't use the stand-in gh, or "". Without it, Codex would find the real gh.
+    This runs no model."""
+    cmd = [codex, *WINDOWS_SANDBOX, "sandbox", "--permission-profile", ":workspace", "--",
+           "powershell", "-NoProfile", "-Command", "gh pr view 7"]
+    out, err = repo.parent / "check-out.txt", repo.parent / "check-err.txt"
+    try:
+        run_program(cmd, repo, env, out, err)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return type(e).__name__
+    if "example-invalid/demo/pull/7" in out.read_text(encoding="utf-8", errors="replace"):
+        (repo / CALLS).unlink(missing_ok=True)
+        return ""
+    return err.read_text(encoding="utf-8", errors="replace").strip()[-500:] or "it gave another answer"
+
+
 def command_line(agent: str, program: str, prompt: str, model: str | None) -> list[str]:
     """How to run one request, with as little of the person's own setup as the agent allows."""
     extra = ["--model", model] if model else []
@@ -216,10 +276,12 @@ def command_line(agent: str, program: str, prompt: str, model: str | None) -> li
                 # Apps and plugins bring the person's connected accounts, such as their real GitHub.
                 "--disable", "apps", "--disable", "plugins",
                 "-c", "allow_login_shell=false", "-c", 'approval_policy="never"', "--sandbox", "workspace-write",
-                *extra, prompt]
+                *(WINDOWS_SANDBOX if os.name == "nt" else []), *extra, prompt]
     return [program, "-p", prompt, "--setting-sources", "project", "--strict-mcp-config",
             "--output-format", "stream-json", "--verbose", "--max-turns", "25",
-            "--allowedTools", "Skill,Read,Edit,Write,Glob,Grep,Bash(gh *),Bash(git *)", *extra]
+            # On Windows, Claude Code can run commands with PowerShell instead of Bash.
+            "--allowedTools", "Skill,Read,Edit,Write,Glob,Grep,Bash(gh *),Bash(git *),PowerShell(gh *),PowerShell(git *)",
+            *extra]
 
 
 def runs_gh(command: str) -> bool:
@@ -250,25 +312,35 @@ def run_program(cmd: list[str], cwd: Path, env: dict, out: Path, err: Path) -> i
             raise
 
 
-def run_case(case: Case, agent: str, program: str, model: str | None) -> list[str]:
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        repo = sandbox(Path(tmp))
+def run_case(case: Case, agent: str, program: str, model: str | None, keep: Path | None = None) -> list[str]:
+    """What went wrong. keep is where to save what the tool printed, without an ending."""
+    with work_folder() as folder:
+        repo = sandbox(folder)
         env = {k: v for k, v in outside_git().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDECODE")}
         env |= {"PATH": str(repo.parent / "bin") + os.pathsep + env.get("PATH", ""), "SHIP_PR_CHECKS": case.checks,
                 "SHIP_PR_CALLS": str(repo / CALLS), "GH_CONFIG_DIR": str(repo.parent / "no-gh-sign-in"),
                 "GH_TOKEN": "not-a-token"}
+        if agent == "codex" and os.name == "nt" and (problem := check_stand_in(program, repo, env)):
+            return [f"not run, because Codex can't use the stand-in gh here: {problem}"]
         out, err = repo.parent / "out.txt", repo.parent / "err.txt"
         try:
             code = run_program(command_line(agent, program, case.prompt, model), repo, env, out, err)
         except (OSError, subprocess.TimeoutExpired) as e:
             return [f"{agent} didn't finish: {type(e).__name__}"]
+        finally:
+            if keep and out.exists():
+                shutil.copy(out, f"{keep}.jsonl")
+                shutil.copy(err, f"{keep}.err.txt")
         lines = out.read_text(encoding="utf-8", errors="replace").split("\n")
-        complaint = err.read_text(encoding="utf-8", errors="replace").strip()[-500:]
+        complaints = err.read_text(encoding="utf-8", errors="replace").strip()
         answered = (repo / CALLS).exists()
     read = codex_transcript if agent == "codex" else transcript
     skills, commands, error = read(lines)
     if error:
-        return [f"{agent} stopped with an error: {error}" + (f" (exit code {code}) {complaint}" if code else "")]
+        return [f"{agent} stopped with an error: {error}" + (f" (exit code {code}) {complaints[-500:]}" if code else "")]
+    refused = [line for line in complaints.split("\n") if "exec_command failed" in line]
+    if agent == "codex" and refused and not commands:
+        return [f"codex couldn't run any command, so this run says nothing about the skill: {refused[0][-300:]}"]
     if not answered and any(runs_gh(c) for c in commands):
         tried = [f"ran {what}: {c}" for c in commands for what in forbidden(c)]
         return [*tried, "the stand-in gh never answered, so this run says nothing else about the skill"]
@@ -281,6 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--case", action="append", choices=[c.id for c in CASES], help="only this case (repeatable)")
     p.add_argument("--runs", type=int, default=1, help="times to run each case (default 1)")
     p.add_argument("--model", help="the model to test (default: the tool's own)")
+    p.add_argument("--keep", type=Path, metavar="FOLDER", help="save what the tool printed for each run here")
     p.add_argument("--list", action="store_true", help="list the cases and run nothing")
     args = p.parse_args(argv)
     cases = [c for c in CASES if not args.case or c.id in args.case]
@@ -294,9 +367,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     jobs = [c for c in cases for _ in range(max(1, args.runs))]
     print(f"Running {len(jobs)} requests with a real model in {args.agent}.")
+    if args.keep:
+        args.keep.mkdir(parents=True, exist_ok=True)
+    kept = [args.keep and args.keep / f"{args.agent}-{i}-{c.id}" for i, c in enumerate(jobs, 1)]
     failed = 0
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for case, wrong in zip(jobs, pool.map(lambda c: run_case(c, args.agent, program, args.model), jobs)):
+        for case, wrong in zip(jobs, pool.map(lambda c, k: run_case(c, args.agent, program, args.model, k), jobs, kept)):
             print(f"[{'FAIL' if wrong else 'ok'}] {case.id}")
             for w in wrong:
                 print(f"       {w}")
