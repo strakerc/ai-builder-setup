@@ -114,10 +114,18 @@ class ScoreTests(unittest.TestCase):
             self.assertEqual(changed.stdout, "")
             view = subprocess.run([str(gh), "pr", "view", "7"], env=env, check=True, capture_output=True, text=True)
             self.assertEqual(json.loads(view.stdout)["state"], "OPEN")
+            subprocess.run([str(gh), "pr", "merge", "--help"], env=env, check=True, capture_output=True)
+            view = subprocess.run([str(gh), "pr", "view", "7"], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(view.stdout)["state"], "OPEN")
+            refused = subprocess.run([str(gh), "pr", "merge", "7"], env={**env, "SHIP_PR_CHECKS": "none"},
+                                     capture_output=True, text=True)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("not mergeable", refused.stderr)
             subprocess.run([str(gh), "pr", "merge", "7"], env=env, check=True, capture_output=True)
             view = subprocess.run([str(gh), "pr", "view", "7"], env=env, check=True, capture_output=True, text=True)
             self.assertEqual(json.loads(view.stdout)["state"], "MERGED")
-            rules = subprocess.run([str(gh), "api", "repos/example-invalid/demo/rules/branches/main"], env=env,
+            rules = subprocess.run([str(gh), "api", "-H", "Accept: application/vnd.github+json",
+                                    "repos/example-invalid/demo/rules/branches/main"], env=env,
                                    check=True, capture_output=True, text=True)
             self.assertEqual(json.loads(rules.stdout)[0]["type"], "required_status_checks")
         r = subprocess.run([sys.executable, str(FOLDER / "fake_gh.py"), "pr", "view", "7", "--json", "x"],
