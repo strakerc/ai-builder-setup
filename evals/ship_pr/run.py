@@ -112,6 +112,8 @@ def inner_command(command: str) -> str:
     shell = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") if words else ""
     if shell not in SHELLS or len(words) < 3:
         return command
+    if shell == "cmd":
+        return re.sub(r"(^|[&|(])\s*@?call\s+", r"\1 ", words[-1], flags=re.I).strip()    # cmd's word for running a script
     return PowerShell(words[-1]) if shell in ("pwsh", "powershell") else words[-1]
 
 

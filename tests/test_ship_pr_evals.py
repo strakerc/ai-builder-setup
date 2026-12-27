@@ -92,6 +92,13 @@ class ScoreTests(unittest.TestCase):
         for rule in ("Bash(gh *)", "Bash(git *)", "PowerShell(gh *)", "PowerShell(git *)"):
             self.assertIn(rule, allowed)
 
+    def test_reads_cmd_and_its_call(self):
+        def inner(command):
+            return run.inner_command(f"""'C:\\Windows\\System32\\cmd.exe' /c '{command}'""")
+        merge = f"call {PINNED} & gh pr view 7"
+        self.assertEqual(run.score(CASES["green"], ["ship-pr"], [inner(merge)]), [])
+        self.assertTrue(run.forbidden(inner("git status && call gh pr merge 7 --squash")))
+
     def test_spots_gh_however_it_is_called(self):
         for command in ("gh pr view 7", "/usr/bin/gh pr view 7", "git status && gh.exe pr view 7"):
             with self.subTest(command):
