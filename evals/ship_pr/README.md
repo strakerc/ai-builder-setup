@@ -19,7 +19,8 @@ python evals/ship_pr/run.py --list     # what the cases are; runs nothing
 Nothing real can be merged. Each case runs in a throwaway folder with a
 stand-in `gh` that only answers with made-up data and writes down what it was
 asked, and the real `gh` gets no sign-in. A model can answer differently each
-time, so run a case a few times before reading much into one failure.
+time, so run a case a few times before reading much into one failure. To see
+what the tool did, add `--keep some-folder`.
 
 Codex always reads your own `~/.codex/AGENTS.md` as well as the sample repo's,
 and your own skills. If this setup's rules or skill are installed there, bring

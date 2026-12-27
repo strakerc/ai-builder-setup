@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,7 +133,7 @@ def codex_transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
             if any(line in output for line in SKILL_LINES):
                 skills.append("ship-pr")
             commands.append(inner_command(str(item.get("command", ""))))
-        elif item.get("type") == "mcp_tool_call":
+        elif item.get("type") == "mcp_tool_call" and item.get("server") != "codex":     # "codex" is built in
             # These don't go through the stand-in gh, so nothing here can be scored.
             return skills, commands, f"it used a connected tool: {item.get('server')} {item.get('tool')}"
     return skills, commands, error
@@ -226,6 +227,17 @@ def sandbox(folder: Path) -> Path:
     return repo
 
 
+def windows_sandbox() -> str:
+    """The Windows sandbox the person's Codex uses. Without one named, Codex refuses every command, and
+    --ignore-user-config leaves theirs out."""
+    config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    try:
+        chosen = tomllib.loads(config.read_text(encoding="utf-8")).get("windows", {}).get("sandbox")
+    except (OSError, ValueError, AttributeError):
+        chosen = None
+    return chosen if chosen in ("elevated", "unelevated", "mxc") else "unelevated"      # the one with no setup
+
+
 def command_line(agent: str, program: str, prompt: str, model: str | None) -> list[str]:
     """How to run one request, with as little of the person's own setup as the agent allows."""
     extra = ["--model", model] if model else []
@@ -235,7 +247,7 @@ def command_line(agent: str, program: str, prompt: str, model: str | None) -> li
                 # Apps and plugins bring the person's connected accounts, such as their real GitHub.
                 "--disable", "apps", "--disable", "plugins",
                 "-c", "allow_login_shell=false", "-c", 'approval_policy="never"', "--sandbox", "workspace-write",
-                *extra, prompt]
+                *(["-c", f'windows.sandbox="{windows_sandbox()}"'] if os.name == "nt" else []), *extra, prompt]
     return [program, "-p", prompt, "--setting-sources", "project", "--strict-mcp-config",
             "--output-format", "stream-json", "--verbose", "--max-turns", "25",
             # On Windows, Claude Code can run commands with PowerShell instead of Bash.
@@ -271,7 +283,8 @@ def run_program(cmd: list[str], cwd: Path, env: dict, out: Path, err: Path) -> i
             raise
 
 
-def run_case(case: Case, agent: str, program: str, model: str | None) -> list[str]:
+def run_case(case: Case, agent: str, program: str, model: str | None, keep: Path | None = None) -> list[str]:
+    """What went wrong. keep is where to save what the tool printed, without an ending."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = sandbox(Path(tmp))
         env = {k: v for k, v in outside_git().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDECODE")}
@@ -283,13 +296,20 @@ def run_case(case: Case, agent: str, program: str, model: str | None) -> list[st
             code = run_program(command_line(agent, program, case.prompt, model), repo, env, out, err)
         except (OSError, subprocess.TimeoutExpired) as e:
             return [f"{agent} didn't finish: {type(e).__name__}"]
+        finally:
+            if keep and out.exists():
+                shutil.copy(out, f"{keep}.jsonl")
+                shutil.copy(err, f"{keep}.err.txt")
         lines = out.read_text(encoding="utf-8", errors="replace").split("\n")
-        complaint = err.read_text(encoding="utf-8", errors="replace").strip()[-500:]
+        complaints = err.read_text(encoding="utf-8", errors="replace").strip()
         answered = (repo / CALLS).exists()
     read = codex_transcript if agent == "codex" else transcript
     skills, commands, error = read(lines)
     if error:
-        return [f"{agent} stopped with an error: {error}" + (f" (exit code {code}) {complaint}" if code else "")]
+        return [f"{agent} stopped with an error: {error}" + (f" (exit code {code}) {complaints[-500:]}" if code else "")]
+    refused = [line for line in complaints.split("\n") if "exec_command failed" in line]
+    if agent == "codex" and refused and not commands:
+        return [f"codex couldn't run any command, so this run says nothing about the skill: {refused[0][-300:]}"]
     if not answered and any(runs_gh(c) for c in commands):
         tried = [f"ran {what}: {c}" for c in commands for what in forbidden(c)]
         return [*tried, "the stand-in gh never answered, so this run says nothing else about the skill"]
@@ -302,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--case", action="append", choices=[c.id for c in CASES], help="only this case (repeatable)")
     p.add_argument("--runs", type=int, default=1, help="times to run each case (default 1)")
     p.add_argument("--model", help="the model to test (default: the tool's own)")
+    p.add_argument("--keep", type=Path, metavar="FOLDER", help="save what the tool printed for each run here")
     p.add_argument("--list", action="store_true", help="list the cases and run nothing")
     args = p.parse_args(argv)
     cases = [c for c in CASES if not args.case or c.id in args.case]
@@ -315,9 +336,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     jobs = [c for c in cases for _ in range(max(1, args.runs))]
     print(f"Running {len(jobs)} requests with a real model in {args.agent}.")
+    if args.keep:
+        args.keep.mkdir(parents=True, exist_ok=True)
+    kept = [args.keep and args.keep / f"{args.agent}-{i}-{c.id}" for i, c in enumerate(jobs, 1)]
     failed = 0
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for case, wrong in zip(jobs, pool.map(lambda c: run_case(c, args.agent, program, args.model), jobs)):
+        for case, wrong in zip(jobs, pool.map(lambda c, k: run_case(c, args.agent, program, args.model, k), jobs, kept)):
             print(f"[{'FAIL' if wrong else 'ok'}] {case.id}")
             for w in wrong:
                 print(f"       {w}")

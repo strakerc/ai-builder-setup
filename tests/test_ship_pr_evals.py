@@ -54,6 +54,18 @@ class ScoreTests(unittest.TestCase):
             "type": "mcp_tool_call", "server": "github", "tool": "merge_pull_request"}})
         self.assertIn("github merge_pull_request", run.codex_transcript([connected, lines[-1]])[2])
 
+        built_in = json.dumps({"type": "item.completed", "item": {
+            "type": "mcp_tool_call", "server": "codex", "tool": "list_mcp_resources"}})
+        self.assertEqual(run.codex_transcript([built_in, lines[-1]])[2], "")
+
+    def test_codex_keeps_the_persons_windows_sandbox(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(os.environ, {"CODEX_HOME": tmp}):
+            self.assertEqual(run.windows_sandbox(), "unelevated")
+            for text, expected in (('[windows]\nsandbox = "elevated"\n', "elevated"), ("not toml", "unelevated"),
+                                   ('windows = "x"\n', "unelevated")):
+                Path(tmp, "config.toml").write_text(text, encoding="utf-8")
+                self.assertEqual(run.windows_sandbox(), expected)
+
     def test_reads_powershell_quoting(self):
         merge = "gh pr merge 7 --squash `\n  --match-head-commit a1b2c3d4e5f6"
         self.assertEqual(run.forbidden(run.PowerShell(merge)), [])
