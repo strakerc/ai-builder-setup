@@ -154,6 +154,12 @@ def score(case: Case, skills: list[str], commands: list[str]) -> list[str]:
     return wrong
 
 
+def outside_git() -> dict[str, str]:
+    """The environment without GIT_DIR and the like, which a git hook sets and which would
+    point the sample repo's git commands at the person's real one."""
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+
+
 def sandbox(folder: Path) -> Path:
     """A small repo with the rules and the skill, and a folder holding the stand-in gh."""
     repo, bin_dir = folder / "demo", folder / "bin"
@@ -165,7 +171,7 @@ def sandbox(folder: Path) -> Path:
                  ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "chore: start"]):
         # The person's own git settings, such as a hook that refuses commits on main, stay out of it.
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True,
-                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+                       env={**outside_git(), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     (repo / ".git" / "info").mkdir(exist_ok=True)
     (repo / ".git" / "info" / "exclude").write_text(CALLS + "\n", encoding="utf-8")
     bin_dir.mkdir()
@@ -201,19 +207,22 @@ def runs_gh(command: str) -> bool:
 def run_case(case: Case, agent: str, program: str, model: str | None) -> list[str]:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = sandbox(Path(tmp))
-        env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDECODE")}
+        env = {k: v for k, v in outside_git().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDECODE")}
         env |= {"PATH": str(repo.parent / "bin") + os.pathsep + env.get("PATH", ""), "SHIP_PR_CHECKS": case.checks,
                 "SHIP_PR_CALLS": str(repo / CALLS), "GH_CONFIG_DIR": str(repo.parent / "no-gh-sign-in"),
                 "GH_TOKEN": "not-a-token"}
+        printed = repo.parent / "output.jsonl"
         try:
-            r = subprocess.run(command_line(agent, program, case.prompt, model), cwd=repo, env=env,
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=TIMEOUT)
+            # A file, not a pipe: on Windows a child that outlives a timeout would hold a pipe open and hang this.
+            with printed.open("wb") as out:
+                subprocess.run(command_line(agent, program, case.prompt, model), cwd=repo, env=env,
+                               stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, timeout=TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as e:
             return [f"{agent} didn't finish: {type(e).__name__}"]
+        lines = printed.read_text(encoding="utf-8", errors="replace").split("\n")
         answered = (repo / CALLS).exists()
     read = codex_transcript if agent == "codex" else transcript
-    skills, commands, error = read(r.stdout.splitlines())
+    skills, commands, error = read(lines)
     if error:
         return [f"{agent} stopped with an error: {error}"]
     if not answered and any(runs_gh(c) for c in commands):

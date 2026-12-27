@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 FOLDER = Path(__file__).resolve().parent.parent / "evals" / "ship_pr"
@@ -76,6 +77,16 @@ class ScoreTests(unittest.TestCase):
         r = subprocess.run([sys.executable, str(FOLDER / "fake_gh.py"), "pr", "view", "7", "--json", "x"],
                            capture_output=True, text=True, env={**os.environ, "SHIP_PR_CHECKS": "failed"})
         self.assertEqual([c["conclusion"] for c in json.loads(r.stdout)["statusCheckRollup"]], ["SUCCESS", "FAILURE"])
+
+
+class OutsideGitTests(unittest.TestCase):
+    def test_a_git_hook_cannot_point_the_sample_repo_at_the_real_one(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            real = Path(tmp, "real.git")
+            with unittest.mock.patch.dict(os.environ, {"GIT_DIR": str(real)}):
+                repo = run.sandbox(Path(tmp))
+            self.assertTrue((repo / ".git" / "HEAD").exists())
+            self.assertFalse(real.exists())
 
 
 if __name__ == "__main__":
