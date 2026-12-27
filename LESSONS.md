@@ -57,6 +57,43 @@ Things that cost time once, written down so they don't again.
   it's kept. An earlier rule here banned that, and agents stopped to ask for an
   exception on every PR. See "Screenshots and video" in `shared/rules.md`.
 
+- **release-please can drop a change without an error.** Text between
+  `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE` in a squash-merged PR's
+  description replaces the commit message in the release notes. If it isn't a
+  Conventional Commit, such as an HTML comment left in a template, the change
+  isn't in the notes and doesn't make a release. Naming the first marker earlier
+  in the description does the same, since the first one counts. The
+  `release-note` check here catches both.
+
+## Setup scripts
+
+These come from a cleanup of a larger setup like this one.
+
+- **Two places that answer the same question drift apart.** A dozen copies of
+  "where does this tool keep its settings?" disagreed about environment
+  variables, `~` and links, so one step wrote where another never looked. Give
+  each such question one function, and have everything call it. The useful sign
+  is a rule fixed in one place and still wrong in another.
+- **A script people run isn't a library.** When one step imports another step
+  for a helper, a wording change in the first breaks the second. Move what they
+  share into a module of its own.
+- **Tie a write to the preview the person approved.** A write that looks
+  everything up again can write something they never saw. Have the preview print
+  an id of the old and new text, and refuse the write when it no longer
+  matches.
+- **Don't add a layer that only saves a few lines.** Before adding a wrapper,
+  imagine deleting it: if each caller would grow by only a line or two, leave
+  it out. Write down what you turned down and why, or it comes back.
+- **Change structure and behavior in separate PRs.** Where a cleanup has to
+  change an answer, list each one in the PR.
+
+## Tests
+
+- **A test that makes a git repo picks up your own git settings.** A global
+  hook that refuses commits on `main` broke every such test on one laptop while
+  CI stayed green. Run git there with `GIT_CONFIG_GLOBAL` set to the null device
+  and `GIT_CONFIG_NOSYSTEM=1`.
+
 ## Deploys
 
 - **Warnings hide in the middle of the output.** A Wrangler deploy once
