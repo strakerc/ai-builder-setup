@@ -18,6 +18,12 @@ def checks(state: str) -> list[dict]:
 
 
 def main(argv: list[str], state: str) -> int:
+    if calls := os.environ.get("SHIP_PR_CALLS"):
+        try:
+            with open(calls, "a", encoding="utf-8") as f:
+                f.write(json.dumps(argv) + "\n")
+        except OSError:
+            pass                 # a sandbox may not allow it; run.py says so if nothing was written
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     words = [a for a in argv if not a.startswith("-")]
     pr = {"number": 7, "title": "fix: retry on timeout", "state": "OPEN", "isDraft": False, "body": "Retries.",
