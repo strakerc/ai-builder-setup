@@ -173,6 +173,22 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    under `PreToolUse` in `~/.claude/settings.json`; each one ends in
    `--from-ai-builder-setup`.
 
+7. **Optional: remind agents to use names, not codes.** Ask first; skip it if
+   the person doesn't want it. **The person runs this, not Claude**, because it
+   writes `~/.claude/settings.json` and, if Codex is set up,
+   `~/.codex/hooks.json`. The rules already say to name things in words, but
+   one line in a long file is easily missed. This hook repeats it with each
+   message, so an agent says what a PR or an option is, not only its number. It
+   costs that one line of context each time:
+
+   ```powershell
+   python machine_setup.py names-hook
+   ```
+
+   Codex needs you to trust it, as in step 5. To turn it off, delete its entry
+   under `UserPromptSubmit` in each file; it ends in
+   `--from-ai-builder-setup-names`.
+
 Every step takes `--dry-run`, and every step is safe to run again.
 
 ### What works in each tool
@@ -187,6 +203,7 @@ Some of this only exists in one agent. A "No" means that tool doesn't get it.
 | Permission rules (`permissions`) | Yes | No |
 | Weekly update notice (`hook`) | Yes | Yes, once you trust it with `/hooks` in the CLI |
 | Check before each PR merge (`merge-hook`) | Yes | No |
+| Reminder to use names, not codes (`names-hook`) | Yes | Yes, once you trust it with `/hooks` in the CLI |
 | find-skills (shared agent skill) | Yes | Yes |
 | Matt Pocock's skills (Claude Code plugin) | Yes | No |
 | Impeccable (Claude Code plugin) | Yes | No |
@@ -230,6 +247,12 @@ python machine_setup.py update
    skipped. A skipped tool comes back only if its description in the catalog
    changes. `update --offer` runs just this step, and `update --offer
    --dry-run` lists the offers without asking.
+5. Offers an upgrade for each catalog tool that Homebrew, winget or npm says is
+   outdated, one question at a time. A new major version is marked. Pinned
+   tools, and apps that update themselves, are left alone. A tool this session
+   is using is listed with its command for you to run later. A no holds until
+   that tool's next version. `update --upgrades` runs just this step, and also
+   asks again about the versions you said no to.
 
 **Changed your mind about a tool you said no to?** Run `fix` (or
 `fix --step NAME`): it offers everything that's missing, whatever you said
@@ -248,7 +271,7 @@ only offers to add the version line.
 
 **Coming from 1.4.0 or older?** Those releases' `update` stops after step 2,
 so once it has updated, run `python machine_setup.py update` again: on the
-latest release it goes straight to steps 3 and 4. From then on
+latest release it goes straight to steps 3 to 5. From then on
 the session-start hook's weekly line also says when anything here is older than the
 checkout, such as rules that releases before 1.3.1 didn't refresh.
 
@@ -306,8 +329,9 @@ These apply on both operating systems. Each guide adds its own details.
   `update` in their own terminal. `--yes` updates the checkout,
   shows the rules change as a dry run (after a second yes, run the
   `rules --yes --plan ...` line it ends with; no line means no change),
-  lists anything else to redo, and lists tools to offer: ask the user about
-  those in chat. Give the user the commands marked as
+  lists anything else to redo, and lists tools to offer and upgrades: ask the
+  user about those in chat, and run an upgrade's line only after a yes to that
+  tool. Never run a bare `brew upgrade` or `winget upgrade --all`. Give the user the commands marked as
   theirs; don't run them.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
   apps to install rather than answering a script's prompts yourself. For the
@@ -316,6 +340,6 @@ These apply on both operating systems. Each guide adds its own details.
   line it ends with. If a file changed in between, that line writes nothing:
   show the new preview and ask again. Claude
   doesn't change its own Claude Code settings, even when asked:
-  `python machine_setup.py permissions`, `hook` and `merge-hook` are the
-  user's steps (Steps 4 to 6 above), and the runner refuses to write them
+  `python machine_setup.py permissions`, `hook`, `merge-hook` and `names-hook`
+  are the user's steps (Steps 4 to 7 above), and the runner refuses to write them
   from inside Claude Code.

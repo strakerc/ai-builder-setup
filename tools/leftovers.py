@@ -19,7 +19,7 @@ import os
 import re
 from pathlib import Path
 
-from tools import agent_folders, claude_permissions, install_rules, machine_status, merge_hook, session_hook
+from tools import agent_folders, claude_permissions, install_rules, machine_status, merge_hook, names_hook, session_hook
 
 RULES_TITLE = re.compile(r"^# Working rules[ \t]*\r?$", re.M)
 # One whole path to a file of this setup: absolute, or under ~, in the OS's own form.
@@ -104,7 +104,8 @@ def dead_hooks(home: Path | None) -> list[str]:
                     # With args the command is one program; without, it's a line for a shell.
                     words = [str(a) for a in args] if isinstance(args, list) else \
                         machine_status.shell_words(str(h.get("command", "")))
-                    if all(m in " ".join(words) for m in session_hook.MARKS) or merge_hook.OWNER_MARK in words:
+                    if all(m in " ".join(words) for m in session_hook.MARKS) or \
+                            {merge_hook.OWNER_MARK, names_hook.OWNER_MARK} & set(words):
                         continue            # a current hook: machine_status checks it
                     for word in words:
                         file = word.replace("\\", "/")

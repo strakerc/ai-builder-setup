@@ -15,6 +15,7 @@
 #   note          optional, shown next to the result
 #   confirm       the question to ask before installing (costs spelled out). The item is never
 #                 installed without a y to that question, even after it's picked.
+#   self_updates  true: the app updates itself, so `update` never offers an upgrade for it
 # and one table per OS, [item.mac] and [item.windows], with:
 #   status        "n/a" when the OS has no equivalent (then nothing else needed)
 #   brew / cask   Homebrew formula / cask name (Mac)
@@ -76,6 +77,12 @@ name = "Check before each PR merge"
 command = "merge-hook"
 claude = "Yes"
 codex = "No"
+
+[[step]]
+name = "Reminder to use names, not codes"
+command = "names-hook"
+claude = "Yes"
+codex = "Yes, once you trust it with `/hooks` in the CLI"
 
 # ---------------------------------------------------------------- choices
 # What `fix` explains before each step. kind: each (y/n per missing item),
@@ -442,6 +449,7 @@ min_version = "3.12"
 id = "firefox"
 name = "Firefox"
 tier = "core"
+self_updates = true
 blurb = "A second browser for testing and for passkey-friendly sign-ins."
 [item.mac]
 cask = "firefox"
@@ -454,6 +462,7 @@ detect_path = ["%ProgramFiles%\\Mozilla Firefox\\firefox.exe", "%ProgramFiles(x8
 id = "vscode"
 name = "VS Code"
 tier = "core"
+self_updates = true
 blurb = "General editor with the widest extension support."
 [item.mac]
 cask = "visual-studio-code"
@@ -468,6 +477,7 @@ detect_path = ["%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe", "%Progra
 id = "terminal"
 name = "Terminal app (Ghostty on Mac, Windows Terminal on Windows)"
 tier = "core"
+self_updates = true
 blurb = "A modern terminal with tabs and panes."
 [item.mac]
 cask = "ghostty"
@@ -522,6 +532,7 @@ detect_plugin = ["impeccable"]
 id = "claude-desktop"
 name = "Claude desktop app"
 tier = "coding-tool"
+self_updates = true
 blurb = "Anthropic's app: chat, projects, and Claude Code with a visual pane."
 [item.mac]
 cask = "claude"
@@ -550,6 +561,7 @@ detect_path = ["~/.local/bin/claude.exe"]
 id = "codex-desktop"
 name = "Codex desktop app"
 tier = "coding-tool"
+self_updates = true
 blurb = "OpenAI's Codex app (ships as the ChatGPT app)."
 note = "Ships as the ChatGPT app (winget OpenAI.ChatGPT, Store package OpenAI.Codex)."
 [item.mac]
@@ -590,6 +602,7 @@ detect_cmd = ["opencode"]
 id = "opencode-desktop"
 name = "OpenCode desktop app"
 tier = "coding-tool"
+self_updates = true
 blurb = "Desktop app for OpenCode."
 [item.mac]
 cask = "opencode-desktop"
@@ -603,6 +616,7 @@ detect_path = ["%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe", "%
 id = "zed"
 name = "Zed"
 tier = "coding-tool"
+self_updates = true
 blurb = "Fast native editor with built-in agent panels; lighter than VS Code."
 [item.mac]
 cask = "zed"
@@ -618,6 +632,7 @@ detect_uninstall = ["Zed"]
 id = "orca"
 name = "Orca (orca.dev) + its computer-use and orchestration skills"
 tier = "coding-tool"
+self_updates = true
 blurb = "Runs several agents side by side; adds computer-use and orchestration skills."
 note = "Orca sets up its own Claude Code / Codex / OpenCode hooks and status from Settings > Agents."
 [item.mac]
@@ -647,6 +662,7 @@ manual = "computer-use (beta) needs Orca to be allowed to control the PC when Wi
 id = "docker"
 name = "Docker Desktop"
 tier = "optional"
+self_updates = true
 blurb = "Runs containers, so databases and services run locally without installing them. Heavy: needs WSL 2 or a VM, several GB, and a restart."
 confirm = "Docker Desktop is several GB, needs WSL 2 on Windows (a VM on a Mac), may ask for a restart, and starts itself every time you sign in until you turn that off. Install it now?"
 [item.mac]
@@ -678,6 +694,7 @@ detect_skill = ["tear"]
 id = "cursor"
 name = "Cursor"
 tier = "optional-paid"
+self_updates = true
 blurb = "AI-first editor built on VS Code. Paid subscription for real use."
 [item.mac]
 cask = "cursor"
@@ -707,6 +724,7 @@ manual = "Then sign in: coderabbit auth login"
 id = "bitwarden"
 name = "Bitwarden app"
 tier = "secrets"
+self_updates = true
 choice = "bitwarden"
 [item.mac]
 cask = "bitwarden"
@@ -735,6 +753,7 @@ manual = "Sign in once: bw login. Each session: $env:BW_SESSION = bw unlock --ra
 id = "1password"
 name = "1Password app"
 tier = "secrets"
+self_updates = true
 choice = "1password"
 [item.mac]
 cask = "1password"
