@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 
 from cli_tests.stand_in_model import StandInModel, texts, tool_results
-from tools import merge_hook
+from tools import merge_hook, names_hook
 
 REPO = Path(__file__).resolve().parent.parent
 RULES = (REPO / "shared" / "rules.md").read_text(encoding="utf-8").strip()
@@ -66,6 +66,7 @@ class RealCLIs(unittest.TestCase):
         cls.setup("permissions")
         cls.setup("hook", "--yes")
         cls.setup("merge-hook", "--yes")
+        cls.setup("names-hook", "--yes")
         # Take one permission rule out, so the update check has something to say.
         cls.settings_file = cls.home / ".claude" / "settings.json"
         cls.settings = json.loads(cls.settings_file.read_text(encoding="utf-8"))
@@ -113,27 +114,29 @@ class RealCLIs(unittest.TestCase):
         self.assertTrue(model.requests, f"Codex never asked the model anything:\n{out[-3000:]}")
         return texts(model.requests)
 
-    def test_claude_code_reads_the_rules_skill_and_update_notice(self):
+    def test_claude_code_reads_the_rules_skill_and_hook_messages(self):
         told = texts(self.run_claude())
         self.assertIn(RULES, told)
         self.assertIn(SKILL_DESCRIPTION, told)
         self.assertIn(NOTICE, told)
+        self.assertIn(names_hook.REMINDER, told)
 
     def test_claude_code_loads_the_whole_skill(self):
         self.assertIn(SKILL_BODY, texts(self.run_claude(("Skill", {"skill": "ship-pr"}))))
 
     @unittest.skipIf(os.name == "nt" and not REAL_HOME, "on Windows, Codex would use your real home folder")
-    def test_codex_reads_the_rules_skill_and_update_notice(self):
+    def test_codex_reads_the_rules_skill_and_hook_messages(self):
         told = self.run_codex()
         self.assertIn(RULES, told)
         # Codex lists a skill's name and file. Whether it adds the description is its own
         # setting (omit_skill_descriptions, on since at least 0.180), so that isn't checked.
         self.assertRegex(told, r"(?m)^- ship-pr: .*ship-pr[/\\]SKILL\.md")
         self.assertIn(NOTICE, told)
+        self.assertIn(names_hook.REMINDER, told)
 
     def test_claude_code_starts_hooks_without_a_shell(self):
         """The steps test that form with the real Claude Code and fall back to a shell command."""
-        for event in ("SessionStart", "PreToolUse"):
+        for event in ("SessionStart", "PreToolUse", "UserPromptSubmit"):
             for group in self.settings["hooks"][event]:
                 for hook in group["hooks"]:
                     self.assertIn("args", hook)
