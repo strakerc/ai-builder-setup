@@ -17,7 +17,7 @@ and a few files both of them use:
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release (see [Staying up to date](#staying-up-to-date)) |
 | [`tests/`](tests/) | Unit tests: `python -m unittest discover -s tests -t .` |
 | [`cli_tests/`](cli_tests/) | Checks that the real Claude Code and Codex pick up what's installed, with no sign-in or usage: `python -m unittest discover -s cli_tests -t .` |
-| [`evals/`](evals/ship_pr/README.md) | Behavior tests that run Claude on sample requests; each run costs usage |
+| [`evals/`](evals/ship_pr/README.md) | Behavior tests that run Claude or Codex on sample requests; each run costs usage |
 
 ## Already set up? Update
 
