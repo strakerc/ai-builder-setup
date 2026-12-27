@@ -19,6 +19,8 @@ needs Python 3.12+.
                                           (run it yourself)
   python machine_setup.py merge-hook      add a Claude Code hook that checks each PR merge first
                                           (optional; run it yourself)
+  python machine_setup.py names-hook      remind agents, with each message, to use names instead of codes
+                                          (optional; run it yourself)
 
 --dry-run (before or after the subcommand) prints what would happen and
 changes nothing. On a Mac use python3. If CLAUDE_CONFIG_DIR or CODEX_HOME is set,
@@ -49,7 +51,7 @@ REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
 from tools import (agent_folders, claude_permissions, declines, install_rules, machine_status,  # noqa: E402
-                   merge_hook, releases, session_hook, terminal_default)
+                   merge_hook, names_hook, releases, session_hook, terminal_default, upgrades)
 
 CATALOG = REPO / "catalog.toml"
 TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
@@ -101,6 +103,8 @@ def validate_catalog(items: list[dict]) -> list[str]:
         for key in ("id", "name", "tier"):
             if key not in it:
                 problems.append(f"{iid}: missing {key}")
+        if not isinstance(it.get("self_updates", False), bool):
+            problems.append(f"{iid}: self_updates must be true or false")
         if it.get("tier") not in TIERS:
             problems.append(f"{iid}: unknown tier {it.get('tier')!r}")
         for os_name in ("mac", "windows"):
@@ -868,13 +872,17 @@ def main(argv: list[str] | None = None) -> int:
                    help="only list what on this machine is older than this checkout")
     u.add_argument("--offer", action="store_true",
                    help="only offer the tools this machine doesn't have and you haven't said no to")
-    u.add_argument("--list", action="store_true", help=argparse.SUPPRESS)   # with --offer: list, don't ask
+    u.add_argument("--upgrades", action="store_true", help="only offer upgrades for the catalog's outdated tools")
+    u.add_argument("--list", action="store_true", help=argparse.SUPPRESS)   # with --offer or --upgrades: list, don't ask
     h = sub.add_parser("hook", parents=[common],
                        help="add a Claude Code and Codex session-start check for new releases (run it yourself)")
     h.add_argument("--yes", action="store_true", help="write without asking")
     mh = sub.add_parser("merge-hook", parents=[common],
                         help="add a Claude Code hook that checks each PR merge first (run it yourself)")
     mh.add_argument("--yes", action="store_true", help="write without asking")
+    nh = sub.add_parser("names-hook", parents=[common],
+                        help="add a reminder to use names, not codes, to each message (run it yourself)")
+    nh.add_argument("--yes", action="store_true", help="write without asking")
     sub.add_parser("validate", parents=[common], help="check catalog.toml for mistakes")
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
@@ -890,17 +898,23 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     if command == "update" and getattr(args, "status", False):
         return releases.status()
-    if command == "update" and getattr(args, "offer", False):
+    if command == "update" and (getattr(args, "offer", False) or getattr(args, "upgrades", False)):
         os_name = current_os()
         if os_name == "other":
             print("Not on Windows or macOS, so no tools to offer here.")
             return 0
-        return offer_step(load_catalog(), os_name, load_choices(), dry_run=args.dry_run,
-                          list_only=getattr(args, "list", False))
+        items, list_only, code = load_catalog(), getattr(args, "list", False), 0
+        # Upgrades come with the offers, not as a step of update's own, so the update
+        # that first brings this version, run by the older code, shows them too.
+        if getattr(args, "offer", False):
+            code = offer_step(items, os_name, load_choices(), dry_run=args.dry_run, list_only=list_only)
+            print("")
+        return upgrades.step(items, os_name, lambda cmd: run_command(cmd, os_name), dry_run=args.dry_run,
+                             list_only=list_only, everything=not getattr(args, "offer", False)) or code
     if command == "update":
         return releases.update(dry_run=args.dry_run, yes=getattr(args, "yes", False),
                                to=getattr(args, "to", None), commit=getattr(args, "commit", None))
-    if command in ("permissions", "hook", "merge-hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
+    if command in ("permissions", "hook", "merge-hook", "names-hook") and os.environ.get("CLAUDECODE") and not args.dry_run:
         print(f"Refusing to write the {command} step from inside Claude Code: Claude doesn't change its own")
         print("settings. Run this yourself in your own terminal (--dry-run is fine from Claude).")
         return 2
@@ -911,6 +925,13 @@ def main(argv: list[str] | None = None) -> int:
             step.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
             if command == "hook":
                 session_hook.apply_codex(codex, dry_run=args.dry_run, yes=getattr(args, "yes", False))
+        except ValueError as e:
+            print(e)
+            return 1
+        return 0
+    if command == "names-hook":
+        try:
+            names_hook.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
         except ValueError as e:
             print(e)
             return 1

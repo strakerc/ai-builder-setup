@@ -24,7 +24,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools import claude_permissions, hook_entry, install_rules, merge_hook, session_hook
+from tools import claude_permissions, hook_entry, install_rules, merge_hook, names_hook, session_hook
 
 REPO = Path(__file__).resolve().parent.parent
 PY = "python3" if sys.platform == "darwin" else "python"   # what the guides tell people to type
@@ -221,10 +221,37 @@ def merge_hook_todo(home: Path | None = None, repo: Path = REPO) -> Todo | None:
     return Todo("merge-hook", what, f"{PY} machine_setup.py merge-hook", person=True)
 
 
+def names_hook_todo(home: Path | None = None, repo: Path = REPO) -> Todo | None:
+    """The names reminder, in Claude Code and in Codex: listed when it runs a
+    script other than this checkout's."""
+    script = hook_entry.norm((repo / names_hook.SCRIPT).as_posix())
+
+    def ours(path: Path) -> list[dict]:
+        try:
+            settings = _load(path)
+        except ValueError:
+            return []        # the checks above report a file that can't be read
+        return [h for _g, h in _hook_entries(settings, names_hook.EVENT)
+                if names_hook.OWNER_MARK in hook_entry.text(h)]
+
+    def runs_it(command: object) -> bool:
+        return isinstance(command, str) and script in map(hook_entry.norm, shell_words(command))
+    behind = [h for h in ours(claude_permissions.default_path(home))
+              if not (hook_entry.same_args(h, names_hook.claude_entry(repo=repo)) if "args" in h
+                      else runs_it(h.get("command")))]
+    behind += [h for h in ours(session_hook.codex_path(home))
+               if not (runs_it(h.get("command")) and runs_it(h.get("commandWindows")))]
+    if not behind:
+        return None
+    return Todo("names-hook", "The names reminder runs another copy of this setup.",
+                f"{PY} machine_setup.py names-hook", person=True, after=CODEX_TRUST if "commandWindows" in behind[-1] else "")
+
+
 CHECKS = (("rules", "working rules and skills", rules_todo),
           ("permissions", "permission rules", permissions_todo),
           ("hook", "update-check hook", hook_todos),
-          ("merge-hook", "merge hook", merge_hook_todo))
+          ("merge-hook", "merge hook", merge_hook_todo),
+          ("names-hook", "names reminder", names_hook_todo))
 
 
 def todos(home: Path | None = None) -> list[Todo]:
