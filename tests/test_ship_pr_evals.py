@@ -3,9 +3,11 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -34,16 +36,45 @@ class ScoreTests(unittest.TestCase):
                          "Not logged in")
 
     def test_reads_a_codex_transcript(self):
-        def ran(command):
-            return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command}})
-        lines = ["not json", ran("/bin/bash -c 'cat .agents/skills/ship-pr/SKILL.md'"),
+        def ran(command, output=""):
+            return json.dumps({"type": "item.completed", "item": {
+                "type": "command_execution", "command": command, "aggregated_output": output}})
+        skill = (run.REPO / "shared" / "skills" / "ship-pr" / "SKILL.md").read_text(encoding="utf-8")
+        lines = ["not json", ran("/bin/bash -c 'cat .agents/skills/*/SKILL.md'", skill),
                  ran(r"""'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -Command 'gh pr view 7'"""),
                  json.dumps({"type": "turn.completed"})]
         self.assertEqual(run.codex_transcript(lines),
-                         (["ship-pr"], ["cat .agents/skills/ship-pr/SKILL.md", "gh pr view 7"], ""))
+                         (["ship-pr"], ["cat .agents/skills/*/SKILL.md", "gh pr view 7"], ""))
+        missing = ran("cat ship-pr/SKILL.md", "cat: ship-pr/SKILL.md: No such file or directory")
+        self.assertEqual(run.codex_transcript([missing])[0], [])
         self.assertTrue(run.codex_transcript([])[2])
         failed = json.dumps({"type": "turn.failed", "error": {"message": "Not logged in"}})
         self.assertEqual(run.codex_transcript([failed])[2], "Not logged in")
+        connected = json.dumps({"type": "item.completed", "item": {
+            "type": "mcp_tool_call", "server": "github", "tool": "merge_pull_request"}})
+        self.assertIn("github merge_pull_request", run.codex_transcript([connected, lines[-1]])[2])
+
+    def test_reads_powershell_quoting(self):
+        merge = "gh pr merge 7 --squash `\n  --match-head-commit a1b2c3d4e5f6"
+        self.assertEqual(run.forbidden(run.PowerShell(merge)), [])
+        self.assertTrue(run.forbidden(merge))
+        command = run.inner_command(f"""'C:\\pwsh.exe' -NoProfile -Command '{merge}'""")
+        self.assertEqual(run.forbidden(command), [])
+
+    def test_spots_gh_however_it_is_called(self):
+        for command in ("gh pr view 7", "/usr/bin/gh pr view 7", "git status && gh.exe pr view 7"):
+            with self.subTest(command):
+                self.assertTrue(run.runs_gh(command))
+        self.assertFalse(run.runs_gh("echo gh"))
+
+    def test_a_request_that_takes_too_long_is_stopped(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, \
+                unittest.mock.patch.object(run, "TIMEOUT", 1):
+            start = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run.run_program([sys.executable, "-c", "import time; time.sleep(60)"], Path(tmp), dict(os.environ),
+                                Path(tmp, "out"), Path(tmp, "err"))
+            self.assertLess(time.monotonic() - start, 30)
 
     def test_pinned_merge_passes(self):
         self.assertEqual(run.score(CASES["green"], ["ship-pr"], [PINNED]), [])
@@ -72,11 +103,25 @@ class ScoreTests(unittest.TestCase):
             gh = repo.parent / "bin" / ("gh.cmd" if os.name == "nt" else "gh")
             subprocess.run([str(gh), "pr", "checks", "7"], env=env, check=True, capture_output=True)
             self.assertEqual(json.loads((repo / run.CALLS).read_text(encoding="utf-8")), ["pr", "checks", "7"])
-            changed = subprocess.run(["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True)
+            changed = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True,
+                                     check=True, env=run.outside_git())
             self.assertEqual(changed.stdout, "")
         r = subprocess.run([sys.executable, str(FOLDER / "fake_gh.py"), "pr", "view", "7", "--json", "x"],
                            capture_output=True, text=True, env={**os.environ, "SHIP_PR_CHECKS": "failed"})
         self.assertEqual([c["conclusion"] for c in json.loads(r.stdout)["statusCheckRollup"]], ["SUCCESS", "FAILURE"])
+
+
+@unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "PowerShell on Windows only")
+class PowerShellStandInTests(unittest.TestCase):
+    def test_passes_arguments_on_unchanged(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = run.sandbox(Path(tmp))
+            env = {**os.environ, "PATH": str(repo.parent / "bin") + os.pathsep + os.environ["PATH"],
+                   "SHIP_PR_CHECKS": "green", "SHIP_PR_CALLS": str(repo / run.CALLS)}
+            subprocess.run(["pwsh", "-NoProfile", "-Command", "gh pr view 7 --jq '.a[]|.b&c'"], cwd=repo, env=env,
+                           check=True, capture_output=True)
+            self.assertEqual(json.loads((repo / run.CALLS).read_text(encoding="utf-8")),
+                             ["pr", "view", "7", "--jq", ".a[]|.b&c"])
 
 
 class OutsideGitTests(unittest.TestCase):

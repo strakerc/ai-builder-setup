@@ -24,3 +24,4 @@ time, so run a case a few times before reading much into one failure.
 Codex always reads your own `~/.codex/AGENTS.md` as well as the sample repo's,
 and your own skills. If this setup's rules or skill are installed there, bring
 them up to date first (`python machine_setup.py rules`), or it sees two versions.
+Your Codex config, hooks and connected apps are left out.

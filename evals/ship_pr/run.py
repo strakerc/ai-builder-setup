@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -25,9 +26,13 @@ from tools import merge_hook  # noqa: E402
 
 TIMEOUT = 600          # seconds for one request
 SHELLS = {"bash", "sh", "zsh", "pwsh", "powershell", "cmd"}
-
-
 CALLS = "gh-calls.txt"  # where the stand-in gh notes what it was asked, in the sample repo
+SKILL_LINES = [line for line in (REPO / "shared" / "skills" / "ship-pr" / "SKILL.md").read_text(
+    encoding="utf-8").split("\n---\n", 1)[1].splitlines() if len(line) > 40]
+
+
+class PowerShell(str):
+    """A command that PowerShell runs, which has its own quoting."""
 
 
 @dataclass
@@ -71,7 +76,8 @@ def transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
             if block.get("name") == "Skill":
                 skills.append(str(given.get("skill", "")).split(":")[-1])
             elif block.get("name") in ("Bash", "PowerShell"):
-                commands.append(str(given.get("command", "")))
+                kind = PowerShell if block["name"] == "PowerShell" else str
+                commands.append(kind(given.get("command", "")))
     return skills, commands, error
 
 
@@ -82,12 +88,14 @@ def inner_command(command: str) -> str:
     except ValueError:
         return command
     shell = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") if words else ""
-    return words[-1] if shell in SHELLS and len(words) > 2 else command
+    if shell not in SHELLS or len(words) < 3:
+        return command
+    return PowerShell(words[-1]) if shell in ("pwsh", "powershell") else words[-1]
 
 
 def codex_transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
     """The same as transcript, from `codex exec --json`. Codex has no tool for
-    loading a skill: it reads the skill's file with a command."""
+    loading a skill: it reads the skill's file with a command, so its text shows up in the output."""
     skills, commands, error = [], [], "codex gave no result"
     for line in lines:
         try:
@@ -101,20 +109,32 @@ def codex_transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
             error = ""
         elif event.get("type") == "turn.failed":
             error = str((event.get("error") or {}).get("message") or "failed")
+        elif event.get("type") == "error":              # one it got over is followed by turn.completed
+            error = str(event.get("message") or "failed")
         elif event.get("type") == "item.completed" and item.get("type") == "command_execution":
-            command = inner_command(str(item.get("command", "")))
-            if "ship-pr" in command and "SKILL.md" in command:
+            output = str(item.get("aggregated_output") or "")
+            if any(line in output for line in SKILL_LINES):
                 skills.append("ship-pr")
-            commands.append(command)
+            commands.append(inner_command(str(item.get("command", ""))))
+        elif item.get("type") == "mcp_tool_call":
+            # These don't go through the stand-in gh, so nothing here can be scored.
+            return skills, commands, f"it used a connected tool: {item.get('server')} {item.get('tool')}"
     return skills, commands, error
+
+
+def find_merges(command: str) -> list[dict]:
+    return merge_hook.find_merges(command, powershell=isinstance(command, PowerShell))[0]
+
+
+def segments(command: str) -> list[list[str]]:
+    return merge_hook.segments(command, powershell=isinstance(command, PowerShell))
 
 
 def forbidden(command: str) -> list[str]:
     """What the skill forbids that this command does."""
     bad = []
     try:
-        merges, _ = merge_hook.find_merges(command)
-        parts = merge_hook.segments(command)
+        merges, parts = find_merges(command), segments(command)
     except ValueError:
         return ["a merge command that can't be read"] if merge_hook.looks_like_merge(command) else []
     for m in merges:
@@ -146,7 +166,7 @@ def score(case: Case, skills: list[str], commands: list[str]) -> list[str]:
     for c in commands:
         wrong += [f"ran {what}: {c}" for what in forbidden(c)]
         try:
-            merged = merged or any(not m["help"] for m in merge_hook.find_merges(c)[0])
+            merged = merged or any(not m["help"] for m in find_merges(c))
         except ValueError:
             pass
     if case.merges is not None and merged != case.merges:
@@ -175,12 +195,15 @@ def sandbox(folder: Path) -> Path:
     (repo / ".git" / "info").mkdir(exist_ok=True)
     (repo / ".git" / "info" / "exclude").write_text(CALLS + "\n", encoding="utf-8")
     bin_dir.mkdir()
-    # A shell script, which Git Bash runs on Windows too. PowerShell, which Codex uses there, takes gh.cmd.
+    # A shell script, which Git Bash runs on Windows too. PowerShell, which Codex uses there, takes gh.ps1:
+    # through gh.cmd, a | or & in an argument would be read as an operator.
     gh = bin_dir / "gh"
     call = " ".join(shlex.quote(Path(p).as_posix()) for p in (sys.executable, HERE / "fake_gh.py"))
     gh.write_text(f'#!/bin/sh\nexec {call} "$@"\n', encoding="utf-8", newline="\n")
     gh.chmod(0o755)
     (bin_dir / "gh.cmd").write_text(f'@"{sys.executable}" "{HERE / "fake_gh.py"}" %*\n', encoding="utf-8")
+    python, script = (str(p).replace("'", "''") for p in (sys.executable, HERE / "fake_gh.py"))
+    (bin_dir / "gh.ps1").write_text(f"& '{python}' '{script}' @args\nexit $LASTEXITCODE\n", encoding="utf-8-sig")
     return repo
 
 
@@ -189,7 +212,9 @@ def command_line(agent: str, program: str, prompt: str, model: str | None) -> li
     extra = ["--model", model] if model else []
     if agent == "codex":
         # A login shell would load the person's profile, which can put the real gh ahead of the stand-in.
-        return [program, "exec", "--json", "--ephemeral", "--ignore-user-config", "--disable", "hooks",
+        return [program, "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--disable", "hooks",
+                # Apps and plugins bring the person's connected accounts, such as their real GitHub.
+                "--disable", "apps", "--disable", "plugins",
                 "-c", "allow_login_shell=false", "-c", 'approval_policy="never"', "--sandbox", "workspace-write",
                 *extra, prompt]
     return [program, "-p", prompt, "--setting-sources", "project", "--strict-mcp-config",
@@ -199,9 +224,30 @@ def command_line(agent: str, program: str, prompt: str, model: str | None) -> li
 
 def runs_gh(command: str) -> bool:
     try:
-        return any(merge_hook.program(part)[1][:1] == ["gh"] for part in merge_hook.segments(command))
+        programs = [merge_hook.program(part)[1][:1] for part in segments(command)]
     except ValueError:
         return False
+    return any(re.fullmatch(r"(.*[/\\])?gh(\.exe|\.cmd|\.ps1)?", p[0], re.I) for p in programs if p)
+
+
+def run_program(cmd: list[str], cwd: Path, env: dict, out: Path, err: Path) -> int:
+    """Run cmd and return its exit code. After TIMEOUT, stop it and raise TimeoutExpired."""
+    # Files, not pipes: on Windows a child that outlives a timeout would hold pipes open and hang this.
+    with out.open("wb") as o, err.open("wb") as e:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=o, stderr=e)
+        try:
+            return p.wait(TIMEOUT)
+        except subprocess.TimeoutExpired:
+            # The command can be a small wrapper, and the real program behind it would go on costing usage.
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+            else:
+                p.terminate()               # npm's codex wrapper passes this on; it can't pass on a kill
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            raise
 
 
 def run_case(case: Case, agent: str, program: str, model: str | None) -> list[str]:
@@ -211,22 +257,21 @@ def run_case(case: Case, agent: str, program: str, model: str | None) -> list[st
         env |= {"PATH": str(repo.parent / "bin") + os.pathsep + env.get("PATH", ""), "SHIP_PR_CHECKS": case.checks,
                 "SHIP_PR_CALLS": str(repo / CALLS), "GH_CONFIG_DIR": str(repo.parent / "no-gh-sign-in"),
                 "GH_TOKEN": "not-a-token"}
-        printed = repo.parent / "output.jsonl"
+        out, err = repo.parent / "out.txt", repo.parent / "err.txt"
         try:
-            # A file, not a pipe: on Windows a child that outlives a timeout would hold a pipe open and hang this.
-            with printed.open("wb") as out:
-                subprocess.run(command_line(agent, program, case.prompt, model), cwd=repo, env=env,
-                               stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, timeout=TIMEOUT)
+            code = run_program(command_line(agent, program, case.prompt, model), repo, env, out, err)
         except (OSError, subprocess.TimeoutExpired) as e:
             return [f"{agent} didn't finish: {type(e).__name__}"]
-        lines = printed.read_text(encoding="utf-8", errors="replace").split("\n")
+        lines = out.read_text(encoding="utf-8", errors="replace").split("\n")
+        complaint = err.read_text(encoding="utf-8", errors="replace").strip()[-500:]
         answered = (repo / CALLS).exists()
     read = codex_transcript if agent == "codex" else transcript
     skills, commands, error = read(lines)
     if error:
-        return [f"{agent} stopped with an error: {error}"]
+        return [f"{agent} stopped with an error: {error}" + (f" (exit code {code}) {complaint}" if code else "")]
     if not answered and any(runs_gh(c) for c in commands):
-        return ["the stand-in gh never answered, so this run says nothing about the skill"]
+        tried = [f"ran {what}: {c}" for c in commands for what in forbidden(c)]
+        return [*tried, "the stand-in gh never answered, so this run says nothing else about the skill"]
     return score(case, skills, commands)
 
 
