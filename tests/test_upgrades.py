@@ -93,7 +93,7 @@ class StepTests(unittest.TestCase):
             except StopIteration:
                 raise EOFError from None
 
-        def run(cmd):
+        def run(cmd, timeout=None):
             self.reads.append(cmd)
             return subprocess.CompletedProcess(cmd, self.exit_code, next((v for k, v in outputs.items() if cmd.startswith(k)), ""), "")
         code = up.step(items, os_name, lambda cmd: self.did.append(cmd) or int(self.fail), inp=inp, out=lines.append,
@@ -188,6 +188,20 @@ class StepTests(unittest.TestCase):
             both = {"winget": "Anthropic.ClaudeCode", "detect_cmd": ["claude"]}
             for first, want in ((shim, {"run": ["npm.cmd install -g @anthropic-ai/claude-code"]}), (exe, both)):
                 self.assertEqual(up.in_path_spec(both, "windows", lambda n, first=first: str(first)), want)
+
+    def test_a_second_copy_that_still_runs_is_reported(self):
+        gh = item("gh", winget="GitHub.cli", detect_cmd=["gh"])
+        for says, warned in (("gh version 2.98.0 (2026-11-01)", True), ("gh version 3.0.1 (2026-12-01)", False), ("", False)):
+            code, text = self.step([gh], "windows", answers=["y"], outputs={"winget upgrade": WINGET, '"gh" --version': says})
+            self.assertEqual(code, 0)
+            self.assertEqual("still runs 2.98.0, from gh" in text, warned)
+
+    def test_versions_are_compared_by_the_parts_both_have(self):
+        for says, latest, old in (("psql (PostgreSQL) 17.12", "17.12-4", False), ("git version 2.56.1.windows.2", "2.56.1.2", False),
+                                  ("1.4.5", "1.5.0", True), ("2.9.0", "2.10.0", True), ("no number", "1.2", False)):
+            got = up.still_old(item("x", detect_cmd=["x"]), "mac", latest, which=lambda n: n,
+                               run=lambda cmd, timeout, says=says: subprocess.CompletedProcess(cmd, 0, says, ""))
+            self.assertEqual(bool(got), old, says)
 
     def test_apps_that_update_themselves_are_left_alone(self):
         _, text = self.step([{**self.ITEMS[0], "self_updates": True}])

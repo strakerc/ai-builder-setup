@@ -273,8 +273,9 @@ python machine_setup.py update
    outdated, one question at a time. If you have a tool twice, say from npm and
    winget, it goes by the copy that runs. A new major version is marked. Pinned
    tools, and apps that update themselves, are left alone. A tool this session
-   is using is listed with its command for you to run later. A no holds until
-   that tool's next version. `update --upgrades` runs just this step, and also
+   is using is listed with its command for you to run later. After an upgrade it
+   checks which version runs, and says so if another copy still comes first. A
+   no holds until that tool's next version. `update --upgrades` runs just this step, and also
    asks again about the versions you said no to.
 
 **Changed your mind about a tool you said no to?** Run `fix` (or

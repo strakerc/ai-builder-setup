@@ -24,6 +24,9 @@ A tool that updates itself has `self_updates = true` in the catalog and is left
 alone. A tool that's in use by the session running this is never upgraded here;
 its command is printed for the person instead. Saying no is remembered until
 the next version of that tool.
+
+After an upgrade the tool is asked for its version. A second copy earlier on PATH
+can still be the one that runs, and winget then calls the tool up to date.
 """
 
 from __future__ import annotations
@@ -44,6 +47,7 @@ TIMEOUT = 300              # seconds; winget is slow to start on an old laptop
 # Only winget's own source: the Microsoft Store one has terms to accept, and its apps update themselves.
 WINGET_READ = "--source winget --accept-source-agreements --disable-interactivity"
 WINGET_NOTHING = (0, 0x8A150014, 0x8A15002B)     # done, no package found, no upgrade that applies
+VERSION_ARG = {"go": "version", "tmux": "-V", "ffmpeg": "-version"}    # everything else takes --version
 NPM_INSTALL = re.compile(r"npm(?:\.cmd)? install -g (?:--\S+ )*(@?[\w./-]+)$")
 
 
@@ -267,6 +271,26 @@ def find(items: list[dict], os_name: str, out=print, run=run_quiet, which=shutil
     return [Upgrade(it, *found[it["id"]], in_use(it, env)) for it in items if it["id"] in found]
 
 
+def still_old(item: dict, os_name: str, latest: str, run=run_quiet, which=shutil.which) -> tuple[str, str] | None:
+    """(path, version) of the copy that runs, if it's older than latest. None if it's
+    current or can't be told.
+
+    Only the parts both versions have are compared: a package can be 17.12-4 where
+    the tool itself says 17.12."""
+    name = next(iter(spec_for(item, os_name).get("detect_cmd", [])), None)
+    path = which(name) if name else None
+    if not path:
+        return None
+    r = run(f'"{path}" {VERSION_ARG.get(name, "--version")}', 30)
+    said = re.search(r"\d+(?:\.\d+)+", r.stdout) if r and r.returncode == 0 else None
+    want = re.search(r"\d+(?:\.\d+)+", latest)
+    if not said or not want:
+        return None
+    runs, new = ([int(n) for n in m[0].split(".")] for m in (said, want))
+    both = min(len(runs), len(new))
+    return (path, said[0]) if runs[:both] < new[:both] else None
+
+
 # ---------------------------------------------------------------- remembering a no
 
 def declined(home: Path | None = None) -> dict[str, str]:
@@ -311,6 +335,8 @@ def step(items: list[dict], os_name: str, do, dry_run: bool = False, list_only: 
             out(f"      {u.command}")
         if ready and list_only and not dry_run:
             out("Claude: ask the person in chat which of these to upgrade. Run only the line of each one they say yes to.")
+            out("After each one, check the tool's own version. If it's still the old one, another copy comes first on")
+            out("PATH: say where it is, and ask before removing anything.")
     elif ready:
         out("Tools with a newer version. Each can be skipped, and a no is remembered until its next version.")
         for u in ready:
@@ -326,6 +352,9 @@ def step(items: list[dict], os_name: str, do, dry_run: bool = False, list_only: 
             if do(u.command) != 0:
                 failed += 1
                 out(f"  {u.item['name']} wasn't upgraded. The output above says why.")
+            elif old := still_old(u.item, os_name, u.latest, **{k: v for k, v in find_args.items() if k in ("run", "which")}):
+                out(f"  The upgrade finished, but {u.item['name']} still runs {old[1]}, from {old[0]}.")
+                out("  That's probably a second copy that comes first on PATH. If you don't need it, uninstall it.")
     if busy:
         out("In use right now, so close it first and then run the line yourself:")
         for u in busy:
