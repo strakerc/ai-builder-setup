@@ -39,6 +39,24 @@ KEEP = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PR
         "SHELL", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP"}
 
 
+def run(cmd: list[str], cwd: Path, env: dict) -> str:
+    """What the command printed. Fails with its output if it fails or takes too long."""
+    # Files, not pipes: on Windows a child that outlives a timeout would hold pipes open and hang this.
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        try:
+            code = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                  timeout=TIMEOUT).returncode
+        except subprocess.TimeoutExpired:
+            code = f"no answer after {TIMEOUT} seconds"
+        printed = []
+        for f in (out, err):
+            f.seek(0)
+            printed.append(f.read().decode("utf-8", "replace").replace("\r\n", "\n"))
+    if code != 0:
+        raise AssertionError(f"{' '.join(cmd)} failed ({code}):\n{printed[0][-3000:]}\n{printed[1][-3000:]}")
+    return printed[0]
+
+
 class RealCLIs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -55,11 +73,12 @@ class RealCLIs(unittest.TestCase):
             d.mkdir(parents=True, exist_ok=True)
         # A copy with no .git, so the update check has no release to look for and says the same every time.
         shutil.copytree(REPO, cls.checkout, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-        subprocess.run(["git", "init", "-q"], cwd=cls.project, check=True)
         cls.env = {k: v for k, v in os.environ.items() if k.upper() in KEEP}
         cls.env |= {"HOME": str(cls.home), "USERPROFILE": str(cls.home),
                     "APPDATA": str(cls.home / "AppData" / "Roaming"), "LOCALAPPDATA": str(cls.home / "AppData" / "Local"),
                     "GH_CONFIG_DIR": str(root / "no-gh-sign-in"), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"}
+        # With this environment, because a git hook sets GIT_DIR, which would point this at the real repo.
+        subprocess.run(["git", "init", "-q"], cwd=cls.project, env=cls.env, check=True)
 
         preview = cls.setup("rules", "--dry-run")
         cls.setup("rules", "--yes", "--plan", re.search(r"--plan (\w+)", preview)[1])
@@ -76,22 +95,14 @@ class RealCLIs(unittest.TestCase):
 
     @classmethod
     def setup(cls, *args: str) -> str:
-        r = subprocess.run([sys.executable, str(cls.checkout / "machine_setup.py"), *args], cwd=cls.checkout,
-                           env=cls.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=TIMEOUT)
-        if r.returncode:
-            raise AssertionError(f"machine_setup.py {' '.join(args)} failed:\n{r.stdout}\n{r.stderr}")
-        return r.stdout
+        return run([sys.executable, str(cls.checkout / "machine_setup.py"), *args], cls.checkout, cls.env)
 
     def setUp(self):
         # The update check speaks once a week; forget that it has.
         (self.home / ".ai-builder-setup" / "state.json").unlink(missing_ok=True)
 
     def run_tool(self, cmd: list[str], env: dict | None = None) -> str:
-        r = subprocess.run(cmd, cwd=self.project, env={**self.env, **(env or {})}, stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT)
-        self.assertEqual(r.returncode, 0, f"{cmd[0]} failed:\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
-        return r.stdout
+        return run(cmd, self.project, {**self.env, **(env or {})})
 
     def run_claude(self, *calls: tuple[str, dict]) -> list[dict]:
         """The requests Claude Code made while the stand-in model made these tool calls."""
