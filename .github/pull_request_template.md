@@ -31,6 +31,23 @@ Upload the images with `gh pr create --attach <file>` (or `gh pr edit
 | ------ | ----- |
 |        |       |
 
+## Release note
+
+<!--
+What people see when they run `machine_setup.py update`. For each change they'd
+notice, write one plain sentence saying what's different for them, on one line:
+
+  feat(scope): Setup now lists what an earlier version left behind.
+  fix(scope): The merge hook no longer blocks other commands when its file is gone.
+
+Put them between the two lines below. Nothing else goes there, comments included, or release-please drops the change.
+Leave it empty for a change nobody would notice; the PR title is used then.
+-->
+
+BEGIN_COMMIT_OVERRIDE
+
+END_COMMIT_OVERRIDE
+
 ## Additional information
 
 <!-- Links, related PRs, migrations, anything left for later. -->

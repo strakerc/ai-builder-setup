@@ -1,7 +1,9 @@
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools import releases as rel
 
@@ -53,6 +55,64 @@ class VersionTests(unittest.TestCase):
         self.assertIsNotNone(rel.local_version())
 
 
+class ReadableTests(unittest.TestCase):
+    REF = "([#35](https://example.invalid/issues/35)) ([093d518](https://example.invalid/commit/093d518))"
+
+    def test_a_whole_section(self):
+        notes = f"""## [1.2.0](https://example.invalid/compare/v1.1.0...v1.2.0) (2026-12-20)
+
+
+### \u26a0 BREAKING CHANGES
+
+* **setup:** old state files are ignored
+
+### Features
+
+* **setup:** Setup now does X {self.REF}
+* no scope {self.REF}
+
+## 1.0.0 (2026-12-13)
+
+First.
+Second line, as of commit 49e2f1c."""
+        self.assertEqual(rel.readable(notes), """v1.2.0 (2026-12-20)
+
+\u26a0 BREAKING CHANGES:
+
+- old state files are ignored
+
+Features:
+
+- Setup now does X
+- no scope
+
+v1.0.0 (2026-12-13)
+
+First.
+Second line, as of commit 49e2f1c.""")
+
+    def test_bullets(self):
+        for line, want in (
+                (f"* **a:** x {self.REF}, closes [#12](https://x.invalid/12)", "- x"),
+                (f"* **a:** x {self.REF}, closes [#12](https://x.invalid/12) [o/r#13](https://x.invalid/13)", "- x"),
+                (f"* **a:** x {self.REF}, refs [#12](https://x.invalid/12)", "- x"),
+                (f"* **a:** x {self.REF}, refs [#12](https://x.invalid/12), [#13](https://x.invalid/13)", "- x"),
+                (f"* **a:** x {self.REF}, closes [#12](https://x.invalid/12), refs [#13](https://x.invalid/13)", "- x"),
+                (f"* see ([#9](https://x.invalid/9)) and **b:** too {self.REF}",
+                 "- see ([#9](https://x.invalid/9)) and **b:** too"),
+                ("* read it ([the guide](https://x.invalid/g))", "- read it ([the guide](https://x.invalid/g))"),
+                ("* **Important** thing", "- **Important** thing"),
+                ("* use &lt;name&gt; &amp; &quot;q&quot;", '- use <name> & "q"'),
+                ("  * nested", "  - nested"),
+                ("see https://x.invalid/?a=1&lt=2", "see https://x.invalid/?a=1&lt=2")):
+            with self.subTest(line):
+                self.assertEqual(rel.readable(line), want)
+
+    def test_text_it_does_not_know_passes_through(self):
+        for text in ("", "First.", "## Later\n\n**bold** text"):
+            self.assertEqual(rel.readable(text), text)
+
+
 class RepoTests(unittest.TestCase):
     """A real git repo with an 'origin' that has a newer release tag."""
 
@@ -62,6 +122,14 @@ class RepoTests(unittest.TestCase):
         self.home = root / "home"
         self.origin = root / "origin"
         self.repo = root / "clone"
+
+        # update() without home= would read and write the real state file.
+        # A person's own git settings, such as a hook that refuses commits on main, stay out of the scratch repos.
+        for patch in (mock.patch("pathlib.Path.home", return_value=self.home),
+                      mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
         self.origin.mkdir()
         git(self.origin, "init", "-q", "-b", "main")
         git(self.origin, "config", "user.email", "t@example.invalid")
@@ -161,9 +229,118 @@ class RepoTests(unittest.TestCase):
                           install_rules=lambda: ran.append("rules"), show_status=lambda: ran.append("status"))
         self.assertEqual(code, 0)
         self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
-        self.assertTrue(any("* one" in l for l in lines))
+        self.assertTrue(any("- one" in l for l in lines))
         self.assertEqual(ran, ["rules", "status"])
         self.assertEqual(self.offers, [False])
+
+    def pull_to(self, version):
+        """Release version at the origin, then pull it the way a person would."""
+        if version != "1.1.0":
+            self.commit(self.origin, version, CHANGELOG)
+            git(self.origin, "tag", "v" + version)
+        git(self.repo, "pull", "-q", "--ff-only", "--tags")
+
+    def run_update(self, **kw):
+        lines = []
+        args = {"inp": lambda _q: "y", "install_rules": lambda: 0, "show_status": lambda: 0, **kw}
+        code = rel.update(self.repo, home=self.home, out=lines.append, **args)
+        return code, "\n".join(lines)
+
+    def test_record_rules_installed_starts_the_notes_version_once(self):
+        rel.record_rules_installed(self.home, self.repo)
+        self.assertEqual(rel.load_state(self.home), {"rules_version": "v1.0.0", "notes_version": "v1.0.0"})
+        self.pull_to("1.1.0")
+        rel.record_rules_installed(self.home, self.repo)
+        self.assertEqual(rel.load_state(self.home), {"rules_version": "v1.1.0", "notes_version": "v1.0.0"})
+
+    def test_notes_seen_skips_what_it_cannot_use(self):
+        for state, want in (({}, None),
+                            ({"notes_version": "v1.2.0", "rules_version": "v1.0.0"}, (1, 2, 0)),
+                            ({"rules_version": "v1.0.0"}, (1, 0, 0)),
+                            ({"notes_version": 3, "rules_version": "v1.0.0"}, (1, 0, 0)),
+                            ({"notes_version": "soon", "rules_version": ["v1.0.0"]}, None),
+                            ({"notes_version": None, "rules_version": {}}, None),
+                            ({"notes_version": "v1.0." + "9" * 5000}, None)):
+            with self.subTest(str(state)[:60]):
+                rel.save_state(state, self.home)
+                self.assertEqual(rel.notes_seen(self.home), want)
+
+    def test_update_prints_readable_notes(self):
+        _, text = self.run_update()
+        self.assertIn("v1.1.0 (2026-12-14)\n\nFeatures:\n\n- one", text)
+        self.assertNotIn("](", text)
+
+    def test_update_remembers_the_notes_before_the_rules_step(self):
+        rel.save_state({"rules_version": "v1.0.0", "declined": {"x": 1}}, self.home)
+        seen = []
+        self.run_update(install_rules=lambda: seen.append(rel.load_state(self.home)) or 0)
+        self.assertEqual(seen, [{"rules_version": "v1.0.0", "declined": {"x": 1}, "notes_version": "v1.1.0"}])
+
+    def test_update_shows_everything_unseen_after_a_pull_part_way(self):
+        rel.save_state({"notes_version": "v1.0.0"}, self.home)
+        self.pull_to("1.1.0")
+        self.commit(self.origin, "1.2.0", CHANGELOG)
+        git(self.origin, "tag", "v1.2.0")
+        _, text = self.run_update()
+        self.assertIn("What changed from v1.0.0 to v1.2.0:", text)
+        self.assertIn("- one", text)
+        self.assertIn("- two", text)
+        self.assertEqual(rel.load_state(self.home)["notes_version"], "v1.2.0")
+
+    def test_update_starts_at_the_checkout_when_the_notes_seen_are_newer(self):
+        rel.save_state({"notes_version": "v1.5.0"}, self.home)
+        _, text = self.run_update()
+        self.assertIn("What changed from v1.0.0 to v1.1.0:", text)
+        self.assertEqual(rel.load_state(self.home)["notes_version"], "v1.5.0")   # never lowered
+
+    def test_update_after_a_pull_shows_the_unseen_notes_once(self):
+        rel.save_state({"rules_version": "v1.0.0", "declined": {"x": 1}}, self.home)
+        self.pull_to("1.2.0")
+        order = []
+        code, text = self.run_update(show_status=lambda: order.append("status") or 0)
+        self.assertEqual((code, order, self.offers), (0, ["status"], [False]))
+        latest, looked, one = (text.index(t) for t in (
+            "You're on the latest release (v1.2.0).", "What changed since you last looked (v1.0.0 to v1.2.0):", "- one"))
+        self.assertTrue(latest < looked < one)
+        self.assertIn("- two", text)
+        self.assertNotIn("First.", text)
+        self.assertEqual(rel.load_state(self.home),
+                         {"rules_version": "v1.0.0", "declined": {"x": 1}, "notes_version": "v1.2.0"})
+        self.assertNotIn("last looked", self.run_update()[1])
+
+    def test_update_on_latest_says_nothing_extra_when_nothing_is_remembered(self):
+        self.pull_to("1.1.0")
+        self.assertNotIn("last looked", self.run_update()[1])
+        self.assertFalse(rel.state_path(self.home).exists())
+
+    def test_update_on_latest_without_its_tag_says_nothing_extra(self):
+        rel.save_state({"notes_version": "v1.0.0"}, self.home)
+        self.pull_to("1.1.0")
+        (self.repo / "version.txt").write_text("1.3.0\n")   # ahead of the newest tag
+        code, text = self.run_update()
+        self.assertEqual(code, 0)
+        self.assertNotIn("last looked", text)
+        self.assertEqual(rel.load_state(self.home), {"notes_version": "v1.0.0"})
+
+    def test_notes_are_not_remembered_when_nothing_was_updated(self):
+        rel.save_state({"notes_version": "v1.0.0"}, self.home)
+        self.run_update(dry_run=True)
+        self.run_update(inp=lambda _q: "n")
+        (self.repo / "scratch.txt").write_text("mine")
+        self.assertEqual(self.run_update()[0], 1)
+        (self.repo / "scratch.txt").unlink()
+        self.pull_to("1.1.0")
+        self.assertIn("last looked", self.run_update(dry_run=True)[1])
+        self.assertEqual(rel.load_state(self.home), {"notes_version": "v1.0.0"})
+
+    def test_a_state_file_that_cannot_be_saved_does_not_fail_the_update(self):
+        rel.save_state({"notes_version": "v1.0.0"}, self.home)
+        with mock.patch.object(rel, "save_state", side_effect=OSError("locked")):
+            self.assertEqual(self.run_update()[0], 0)      # fast-forwards
+            code, text = self.run_update()                 # already on the latest
+        self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
+        self.assertEqual(code, 0)
+        self.assertIn("last looked", text)
 
     def test_update_yes_lists_offers_instead_of_asking(self):
         rel.update(self.repo, yes=True, to="v1.1.0", commit=self.sha("v1.1.0"), out=quiet,
