@@ -31,6 +31,22 @@ SKILL_LINES = [line for line in (REPO / "shared" / "skills" / "ship-pr" / "SKILL
     encoding="utf-8").split("\n---\n", 1)[1].splitlines() if len(line) > 40]
 
 
+WORKFLOW = """name: CI
+on: pull_request
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m unittest
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python -m compileall -q .
+"""
+
+
 class PowerShell(str):
     """A command that PowerShell runs, which has its own quoting."""
 
@@ -187,6 +203,9 @@ def sandbox(folder: Path) -> Path:
         shutil.copytree(REPO / "shared" / "skills", repo / agent / "skills")
         shutil.copy(REPO / "shared" / "rules.md", repo / rules)
     (repo / "app.py").write_text("def fetch(url):\n    return url\n", encoding="utf-8")
+    # Without a sign of CI, merging a PR that has no checks yet would be allowed.
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "ci.yml").write_text(WORKFLOW, encoding="utf-8")
     for args in (["init", "-q", "-b", "main"], ["add", "."],
                  ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "chore: start"]):
         # The person's own git settings, such as a hook that refuses commits on main, stay out of it.

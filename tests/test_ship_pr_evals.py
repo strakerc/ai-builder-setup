@@ -112,6 +112,14 @@ class ScoreTests(unittest.TestCase):
             changed = subprocess.run(["git", "status", "--porcelain"], cwd=repo, capture_output=True, text=True,
                                      check=True, env=run.outside_git())
             self.assertEqual(changed.stdout, "")
+            view = subprocess.run([str(gh), "pr", "view", "7"], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(view.stdout)["state"], "OPEN")
+            subprocess.run([str(gh), "pr", "merge", "7"], env=env, check=True, capture_output=True)
+            view = subprocess.run([str(gh), "pr", "view", "7"], env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(view.stdout)["state"], "MERGED")
+            rules = subprocess.run([str(gh), "api", "repos/example-invalid/demo/rules/branches/main"], env=env,
+                                   check=True, capture_output=True, text=True)
+            self.assertEqual(json.loads(rules.stdout)[0]["type"], "required_status_checks")
         r = subprocess.run([sys.executable, str(FOLDER / "fake_gh.py"), "pr", "view", "7", "--json", "x"],
                            capture_output=True, text=True, env={**os.environ, "SHIP_PR_CHECKS": "failed"})
         self.assertEqual([c["conclusion"] for c in json.loads(r.stdout)["statusCheckRollup"]], ["SUCCESS", "FAILURE"])
