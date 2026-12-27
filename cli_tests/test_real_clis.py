@@ -30,6 +30,9 @@ SKILL_DESCRIPTION = re.search(r"^description: (.+)$", SKILL, re.M)[1].strip("\"'
 SKILL_BODY = SKILL.split("\n---\n", 1)[1].strip()
 NOTICE = "this machine is behind its checkout (permissions)"
 TIMEOUT = 300
+# On Windows, Codex asks Windows for the home folder, so it can't be given another
+# one. GitHub's runners are thrown away after the job, so there the real one is used.
+REAL_HOME = os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true"
 # The only variables passed on, so a sign-in or a setting of the person's own can't take part.
 KEEP = {"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PROGRAMFILES", "PROGRAMFILES(X86)",
         "PROGRAMDATA", "PROGRAMW6432", "PSMODULEPATH", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
@@ -46,9 +49,10 @@ class RealCLIs(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         # Spaces, because a person's home folder often has one.
         root = Path(tmp.name).resolve() / "a person"
-        cls.home, cls.checkout, cls.project = root / "home", root / "ai builder setup", root / "project"
+        cls.checkout, cls.project = root / "ai builder setup", root / "project"
+        cls.home = Path.home() if REAL_HOME else root / "home"
         for d in (cls.home / ".codex", cls.project):
-            d.mkdir(parents=True)
+            d.mkdir(parents=True, exist_ok=True)
         # A copy with no .git, so the update check has no release to look for and says the same every time.
         shutil.copytree(REPO, cls.checkout, ignore=shutil.ignore_patterns(".git", "__pycache__"))
         subprocess.run(["git", "init", "-q"], cwd=cls.project, check=True)
@@ -118,6 +122,7 @@ class RealCLIs(unittest.TestCase):
     def test_claude_code_loads_the_whole_skill(self):
         self.assertIn(SKILL_BODY, texts(self.run_claude(("Skill", {"skill": "ship-pr"}))))
 
+    @unittest.skipIf(os.name == "nt" and not REAL_HOME, "on Windows, Codex would use your real home folder")
     def test_codex_reads_the_rules_skill_and_update_notice(self):
         told = self.run_codex()
         self.assertIn(RULES, told)
