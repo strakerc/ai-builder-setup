@@ -9,6 +9,7 @@ and a few files both of them use:
 |---|---|
 | [`windows/`](windows/README.md) | The Windows guide (PowerShell 7, winget, Windows Terminal), plus two old script names kept as shims for the runner |
 | [`mac/`](mac/README.md) | The Mac guide (zsh, Oh My Zsh, Homebrew). **Untested on a Mac so far.** |
+| [`linux/`](linux/README.md) | What works on Linux, and how to update there. No tool installs yet |
 | [`machine_setup.py`](machine_setup.py) | The cross-OS setup runner (Python 3.12+, standard library only) |
 | [`catalog.toml`](catalog.toml) | Everything the runner checks and installs, with how to detect and install it on each OS |
 | [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`skills/`](shared/skills/) (skills installed with the rules), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
@@ -23,7 +24,11 @@ If this machine already has the setup, you don't need the steps below. From
 the folder you cloned it into, run:
 
 ```powershell
-python machine_setup.py update
+python machine_setup.py update      # Windows (PowerShell)
+```
+
+```bash
+python3 machine_setup.py update     # Mac or Linux
 ```
 
 It shows what changed since your version and asks before updating. Then it
@@ -32,6 +37,20 @@ on this machine that the new release changed, such as a hook, with the exact
 command for each, and offers tools you don't have yet and haven't said no to. Some of those you run yourself in your own
 terminal, because Claude doesn't change its own settings; the list says which.
 See [Staying up to date](#staying-up-to-date) for more.
+
+## What runs on each system
+
+| | Windows | Mac | Linux |
+|---|---|---|---|
+| Guide | [Windows](windows/README.md) | [Mac](mac/README.md) | [Linux](linux/README.md) |
+| Type the commands in | PowerShell 7 | Terminal | Any terminal |
+| Python command | `python` | `python3` | `python3` |
+| `check` and `fix`: find and install tools | Yes | Yes | No |
+| `rules`, `permissions`, `hook`, `merge-hook`, `names-hook` | Yes | Yes | Yes |
+| `update` | Yes | Yes | Yes, without offers of new tools |
+| Upgrade offers in `update` | winget and npm | Homebrew and npm | Homebrew and npm |
+
+The unit tests run on all three for every PR.
 
 ## New machine
 
@@ -55,7 +74,7 @@ pwsh -NoProfile -File .\setup.ps1      # Windows (PowerShell)
 ```
 
 ```bash
-sh ./setup.sh                          # Mac (Terminal), or Git Bash
+sh ./setup.sh                          # Mac or Linux
 ```
 
 Each one prints which guide to follow, and says so if you ran the wrong one
@@ -63,18 +82,20 @@ for this OS.
 
 Or check by hand:
 
-| Where you are | Run | Windows | Mac |
-|---|---|---|---|
-| PowerShell 7 | `$IsWindows` | `True` | `False` |
-| Windows PowerShell 5.1 | `$env:OS` | `Windows_NT` | (5.1 only exists on Windows) |
-| zsh, bash or Git Bash | `uname -s` | `MINGW64_NT-...` | `Darwin` |
+| Where you are | Run | Windows | Mac | Linux |
+|---|---|---|---|---|
+| PowerShell 7 | `$IsWindows` | `True` | `False` | `False` |
+| Windows PowerShell 5.1 | `$env:OS` | `Windows_NT` | (Windows only) | (Windows only) |
+| zsh, bash or Git Bash | `uname -s` | `MINGW64_NT-...` | `Darwin` | `Linux` |
 
-Then go to [the Windows guide](windows/README.md) or
-[the Mac guide](mac/README.md). Each one gets you to Python 3.12+ first.
+Then go to [the Windows guide](windows/README.md),
+[the Mac guide](mac/README.md) or [the Linux guide](linux/README.md). Each one
+gets you to Python 3.12+ first.
 
 ## Step 1: Run the setup runner
 
-From the repo's root folder (on a Mac, type `python3` instead of `python`):
+From the repo's root folder (on a Mac or Linux, type `python3` instead of
+`python`; on Linux, start at the third step):
 
 1. **See what's missing.** This changes nothing:
 
@@ -300,20 +321,22 @@ one, and `docs:` for wording that changes nothing an agent does. Never use
 
 ## If Claude is running this setup
 
-These apply on both operating systems. Each guide adds its own details.
+These apply on every system. Each guide adds its own details.
 
 - **Install on the user's machine, never in Claude's cloud sandbox.** Every
   install and sign-in (`winget` or `brew`, `npm`, `gh auth login`,
   `git config`, the Claude Code installer, and so on) runs on the user's own
-  Windows PC or Mac, in their own terminal. A Claude session started from
+  computer, in their own terminal. A Claude session started from
   claude.ai, the phone app or the web runs in a Linux container in the cloud.
   Anything installed there vanishes with the container and changes nothing on
   the user's machine.
 - **Check where you are before the first install.** In a shell, `uname -s`
   must print `Darwin` (Mac) or `MINGW64_NT-...` (Windows, Git Bash). In
   PowerShell, `[Environment]::OSVersion.VersionString` must start with
-  `Microsoft Windows`. `Linux`, or a home folder like `/root` or `/home/user`,
-  means you're in the sandbox. Stop and don't install anything there. Reach
+  `Microsoft Windows`. If it says `Linux`, treat it as the sandbox unless the
+  user has said this is their own Linux machine. `CLAUDE_CODE_REMOTE` set to
+  `true`, or a home folder like `/root` or `/home/user`, means the sandbox
+  whatever they said. Stop there and don't install anything. Reach
   the machine instead: start a Remote Control session on it, or use a session
   opened in the desktop app on it. If neither is possible, give the user the
   commands to paste into their own terminal.

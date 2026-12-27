@@ -20,14 +20,13 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from tools import claude_permissions, hook_entry, install_rules, merge_hook, names_hook, session_hook
 
 REPO = Path(__file__).resolve().parent.parent
-PY = "python3" if sys.platform == "darwin" else "python"   # what the guides tell people to type
+PY = "python" if os.name == "nt" else "python3"   # what the guides tell people to type; many Linux systems have no `python`
 
 CODEX_TRUST = ("then trust it in the Codex CLI: run `codex` in a terminal and type /hooks "
                "(the ChatGPT and Codex desktop apps don't have /hooks)")

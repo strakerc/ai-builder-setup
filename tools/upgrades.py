@@ -13,14 +13,17 @@ Who is asked what's outdated:
 - winget (Windows): `winget upgrade`, which only lists. It has no JSON output,
   so its table is read by looking for each catalog id, never by the headers,
   which are translated. winget leaves out what the person pinned.
-- npm (both): `npm outdated -g --json`, for tools the catalog installs with npm.
+- npm (all systems): `npm outdated -g --json`, for tools the catalog installs with npm.
+
+The catalog has no Linux entries yet. There, this goes by the Homebrew formula
+from the Mac entry and the npm package from either one, since both have the same
+name on Linux. Tools from the system's own package manager (apt, dnf) are left to
+the system's updates.
 
 A tool that updates itself has `self_updates = true` in the catalog and is left
 alone. A tool that's in use by the session running this is never upgraded here;
 its command is printed for the person instead. Saying no is remembered until
 the next version of that tool.
-
-To add Linux, add its package manager to outdated() and upgrade_command().
 """
 
 from __future__ import annotations
@@ -141,10 +144,21 @@ def read_npm(text: str) -> dict[str, tuple[str, str]]:
             if isinstance(e, dict) and e.get("current") and e.get("latest") and e["current"] != e["latest"]}
 
 
+def spec_for(item: dict, os_name: str) -> dict:
+    """The catalog entry for this OS. On Linux, what the other two say that holds there too."""
+    if os_name != "linux":
+        return item.get(os_name, {})
+    mac, windows = item.get("mac", {}), item.get("windows", {})
+    package = npm_package(mac) or npm_package(windows)
+    return {**({"brew": mac["brew"]} if "brew" in mac else {}),
+            **({"run": [f"npm install -g {package}"]} if package else {})}
+
+
 def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, which=shutil.which,
-             refresh: bool = True) -> dict[str, tuple[str, str]]:
-    """{item id: (installed, latest)} for the catalog entries given (id -> its spec for this OS)."""
-    found: dict[str, tuple[str, str]] = {}
+             refresh: bool = True) -> dict[str, tuple[str, str, str]]:
+    """{item id: (installed, latest, the command that upgrades it)} for the catalog
+    entries given (id -> its spec for this OS)."""
+    found: dict[str, tuple[str, str, str]] = {}
 
     def ask(name: str, cmd: str, read) -> object:
         """What read makes of the command's output, or None with a line saying it failed."""
@@ -155,14 +169,14 @@ def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, whi
             out(f"Couldn't read what {name} says is outdated, so its tools were skipped. To look yourself: {cmd}")
             return None
 
-    if os_name == "mac" and which("brew"):
+    if os_name in ("mac", "linux") and which("brew"):
         if refresh:
             run("brew update --quiet")       # only Homebrew's own lists; `outdated` compares against them
         got = ask("Homebrew", "brew outdated --json=v2", lambda r: read_brew(r.stdout)) or {}
         for iid, spec in specs.items():
             for kind in ("brew", "cask"):
                 if kind in spec and (kind, spec[kind].rsplit("/", 1)[-1]) in got:
-                    found[iid] = got[kind, spec[kind].rsplit("/", 1)[-1]]
+                    found[iid] = (*got[kind, spec[kind].rsplit("/", 1)[-1]], upgrade_command(spec, kind))
     ids = {spec["winget"]: iid for iid, spec in specs.items() if "winget" in spec}
     if os_name == "windows" and ids and which("winget"):
         def table(r):
@@ -173,23 +187,28 @@ def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, whi
         for wid in unsure:
             r = run(f"winget list --id {wid} --exact --upgrade-available {WINGET_READ}")
             got.update(read_winget(r.stdout, [wid])[0] if r else {})
-        found.update({ids[wid]: versions for wid, versions in got.items()})
+        found.update({ids[wid]: (*versions, upgrade_command(specs[ids[wid]], "winget")) for wid, versions in got.items()})
     packages = {pkg: iid for iid, spec in specs.items() if (pkg := npm_package(spec))}
-    if packages and which("npm"):
+    # In WSL, the PATH can lead to the Windows side's npm, which isn't this system's to upgrade.
+    if packages and which("npm") and not (os_name == "linux" and which("npm").startswith("/mnt/")):
         npm = "npm.cmd" if os_name == "windows" else "npm"
         got = ask("npm", f"{npm} outdated -g --json", lambda r: read_npm(r.stdout)) or {}
-        found.update({packages[p]: versions for p, versions in got.items() if p in packages})
+        for package, versions in got.items():
+            if package in packages:
+                iid = packages[package]
+                found.setdefault(iid, (*versions, upgrade_command(specs[iid], "run")))
     return found
 
 
 # ---------------------------------------------------------------- what to offer
 
-def upgrade_command(spec: dict) -> str:
-    if "brew" in spec:
+def upgrade_command(spec: dict, source: str) -> str:
+    """The command for one tool, from the source (a key of its spec) that says it's outdated."""
+    if source == "brew":
         return f"brew upgrade {spec['brew']}"
-    if "cask" in spec:
+    if source == "cask":
         return f"brew upgrade --cask {spec['cask']}"
-    if "winget" in spec:
+    if source == "winget":
         return (f"winget upgrade --id {spec['winget']} --exact "
                 "--accept-package-agreements --accept-source-agreements")
     return next(cmd for cmd in spec["run"] if NPM_INSTALL.fullmatch(cmd))
@@ -211,12 +230,9 @@ def in_use(item: dict, env=None) -> str:
 
 def find(items: list[dict], os_name: str, out=print, run=run_quiet, which=shutil.which,
          refresh: bool = True, env=None) -> list[Upgrade]:
-    specs = {it["id"]: it[os_name] for it in items
-             if not it.get("self_updates") and it.get(os_name, {}).get("status") != "n/a"
-             and ({"brew", "cask", "winget"} & it[os_name].keys() or npm_package(it[os_name]))}
-    versions = outdated(specs, os_name, out, run, which, refresh)
-    return [Upgrade(it, *versions[it["id"]], upgrade_command(specs[it["id"]]), in_use(it, env))
-            for it in items if it["id"] in versions]
+    specs = {it["id"]: spec_for(it, os_name) for it in items if not it.get("self_updates")}
+    found = outdated(specs, os_name, out, run, which, refresh)
+    return [Upgrade(it, *found[it["id"]], in_use(it, env)) for it in items if it["id"] in found]
 
 
 # ---------------------------------------------------------------- remembering a no

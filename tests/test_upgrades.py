@@ -159,6 +159,20 @@ class StepTests(unittest.TestCase):
                           "npm.cmd install -g @openai/codex"])
         self.assertEqual([c for c in self.reads if c.startswith("winget upgrade") and "--id" in c], [])
 
+    def test_linux_uses_homebrew_and_npm(self):
+        both = {"id": "mermaid-cli", "name": "mermaid-cli", "mac": {"brew": "mermaid-cli"},
+                "windows": {"run": ["npm.cmd install -g --allow-scripts=puppeteer @mermaid-js/mermaid-cli"]}}
+        items = [{**item("gh", brew="gh"), "windows": {"winget": "GitHub.cli"}}, both,
+                 {"id": "tmux", "name": "tmux", "mac": {"status": "n/a"}, "windows": {"status": "n/a"}}]
+        npm = '{"@mermaid-js/mermaid-cli": {"current": "11.0.0", "latest": "11.2.0"}}'
+        self.step(items, "linux", answers="yy", outputs={"brew outdated": BREW, "npm": npm})
+        self.assertEqual(self.did, ["brew upgrade gh", "npm install -g @mermaid-js/mermaid-cli"])
+
+    def test_windows_npm_seen_from_wsl_is_left_alone(self):
+        found = up.outdated({"codex-cli": {"run": ["npm install -g @openai/codex"]}}, "linux",
+                            run=lambda cmd: self.fail(cmd), which=lambda n: "/mnt/c/npm" if n == "npm" else None)
+        self.assertEqual(found, {})
+
     def test_apps_that_update_themselves_are_left_alone(self):
         _, text = self.step([{**self.ITEMS[0], "self_updates": True}])
         self.assertIn("No upgrades to offer", text)
@@ -198,12 +212,19 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(step.call_args.kwargs["everything"], everything)
             self.assertTrue(step.call_args.kwargs["list_only"])
 
+    def test_linux_gets_upgrades_but_no_new_tools(self):
+        with mock.patch.object(ms.platform, "system", lambda: "Linux"), mock.patch.object(ms, "offer_step") as offer, \
+                mock.patch.object(ms.upgrades, "step", return_value=0) as step, mock.patch("builtins.print"):
+            self.assertEqual(ms.main(["update", "--offer"]), 0)
+        offer.assert_not_called()
+        self.assertEqual(step.call_args.args[1], "linux")
+
     def test_every_catalog_command_names_one_tool(self):
         for it in ms.load_catalog():
             for os_name in ("mac", "windows"):
                 spec = it[os_name]
-                if {"brew", "cask", "winget"} & spec.keys() or up.npm_package(spec):
-                    self.assertRegex(up.upgrade_command(spec), r"^(brew upgrade (--cask )?\S+|winget upgrade --id \S+ .*"
+                for source in ({"brew", "cask", "winget"} & spec.keys()) | ({"run"} if up.npm_package(spec) else set()):
+                    self.assertRegex(up.upgrade_command(spec, source), r"^(brew upgrade (--cask )?\S+|winget upgrade --id \S+ .*"
                                                                r"|npm(\.cmd)? install -g .*\S)$")
 
 

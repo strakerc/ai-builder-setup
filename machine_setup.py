@@ -23,7 +23,7 @@ needs Python 3.12+.
                                           (optional; run it yourself)
 
 --dry-run (before or after the subcommand) prints what would happen and
-changes nothing. On a Mac use python3. If CLAUDE_CONFIG_DIR or CODEX_HOME is set,
+changes nothing. On a Mac or Linux use python3. If CLAUDE_CONFIG_DIR or CODEX_HOME is set,
 that folder is used instead of ~/.claude or ~/.codex.
 """
 
@@ -827,7 +827,7 @@ def rules_step(dry_run: bool = False, yes: bool = False, plan: str | None = None
     install_rules.install_skills(dry_run=dry_run, yes=yes)
     if not dry_run and not install_rules.skills_current():
         print("The skills aren't all installed, so the rules were left as they were:")
-        print("they point at the skills. Run `python machine_setup.py rules` again to finish.")
+        print(f"they point at the skills. Run `{py} machine_setup.py rules` again to finish.")
         return 1 if yes and wanted else 0
     install_rules.install(dry_run=dry_run, yes=yes)
     if dry_run:
@@ -900,14 +900,19 @@ def main(argv: list[str] | None = None) -> int:
         return releases.status()
     if command == "update" and (getattr(args, "offer", False) or getattr(args, "upgrades", False)):
         os_name = current_os()
+        if os_name == "other" and platform.system() == "Linux":
+            os_name = "linux"   # only here: check and fix have no Linux entries to work with
         if os_name == "other":
-            print("Not on Windows or macOS, so no tools to offer here.")
+            print("Not on Windows, macOS or Linux, so no tools to offer here.")
             return 0
         items, list_only, code = load_catalog(), getattr(args, "list", False), 0
         # Upgrades come with the offers, not as a step of update's own, so the update
         # that first brings this version, run by the older code, shows them too.
         if getattr(args, "offer", False):
-            code = offer_step(items, os_name, load_choices(), dry_run=args.dry_run, list_only=list_only)
+            if os_name == "linux":
+                print("New tools aren't offered on Linux yet, only upgrades.")
+            else:
+                code = offer_step(items, os_name, load_choices(), dry_run=args.dry_run, list_only=list_only)
             print("")
         return upgrades.step(items, os_name, lambda cmd: run_command(cmd, os_name), dry_run=args.dry_run,
                              list_only=list_only, everything=not getattr(args, "offer", False)) or code
@@ -954,8 +959,9 @@ def main(argv: list[str] | None = None) -> int:
 
     os_name = current_os()
     if os_name == "other":
-        print("This is neither Windows nor macOS. If you are Claude, you may be in the cloud sandbox:")
-        print("stop and install nothing here. See README.md.")
+        print(f"`{command}` works only on Windows and a Mac: the tool list has no entries for this system.")
+        print("On your own Linux machine, the other steps and `update` do work. See linux/README.md.")
+        print("If you are Claude in a cloud session, stop: nothing you install here reaches the person's machine.")
         return 1
     print(f"machine_setup.py on {'macOS' if os_name == 'mac' else 'Windows'}")
     if command == "check":
