@@ -219,7 +219,9 @@ def command_line(agent: str, program: str, prompt: str, model: str | None) -> li
                 *extra, prompt]
     return [program, "-p", prompt, "--setting-sources", "project", "--strict-mcp-config",
             "--output-format", "stream-json", "--verbose", "--max-turns", "25",
-            "--allowedTools", "Skill,Read,Edit,Write,Glob,Grep,Bash(gh *),Bash(git *)", *extra]
+            # On Windows, Claude Code can run commands with PowerShell instead of Bash.
+            "--allowedTools", "Skill,Read,Edit,Write,Glob,Grep,Bash(gh *),Bash(git *),PowerShell(gh *),PowerShell(git *)",
+            *extra]
 
 
 def runs_gh(command: str) -> bool:

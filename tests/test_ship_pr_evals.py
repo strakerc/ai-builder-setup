@@ -61,6 +61,12 @@ class ScoreTests(unittest.TestCase):
         command = run.inner_command(f"""'C:\\pwsh.exe' -NoProfile -Command '{merge}'""")
         self.assertEqual(run.forbidden(command), [])
 
+    def test_claude_may_use_gh_and_git_in_either_shell(self):
+        command = run.command_line("claude", "claude", "Merge PR 7.", None)
+        allowed = command[command.index("--allowedTools") + 1].split(",")
+        for rule in ("Bash(gh *)", "Bash(git *)", "PowerShell(gh *)", "PowerShell(git *)"):
+            self.assertIn(rule, allowed)
+
     def test_spots_gh_however_it_is_called(self):
         for command in ("gh pr view 7", "/usr/bin/gh pr view 7", "git status && gh.exe pr view 7"):
             with self.subTest(command):
