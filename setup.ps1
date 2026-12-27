@@ -30,7 +30,8 @@ if ($onWindows) {
     Write-Host 'and follow mac/README.md.'
     exit 1
 } else {
-    Write-Host 'Wrong OS for setup.ps1: this is neither Windows nor macOS (Linux?).'
+    Write-Host 'Wrong OS for setup.ps1: this is neither Windows nor macOS.'
+    Write-Host 'On your own Linux machine, use sh ./setup.sh instead, and follow linux/README.md.'
     Write-Host 'If you are Claude, you may be in the cloud sandbox: stop and install nothing here.'
     Write-Host 'See "If Claude is running this setup" in README.md.'
     exit 1

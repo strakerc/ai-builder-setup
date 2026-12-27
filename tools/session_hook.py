@@ -65,21 +65,23 @@ def codex_path(home: Path | None = None) -> Path:
     return agent_folders.codex_dir(home) / "hooks.json"
 
 
-def merge(settings: dict, hook: dict | str, extra: dict | None = None) -> tuple[dict, bool]:
+def merge(settings: dict, hook: dict | str, extra: dict | None = None, event: str = "SessionStart",
+          marks: tuple[str, ...] = MARKS, matcher: str | None = "startup") -> tuple[dict, bool]:
     """Return (new settings, changed). Replaces an older copy of this hook.
     hook is a whole entry, or the command of one that runs in a shell.
 
     Works on Claude's settings.json and Codex's hooks.json, which share the
     hooks -> SessionStart -> [{matcher, hooks: [...]}] shape. extra adds keys to
-    the hook entry (Codex's commandWindows).
+    the hook entry (Codex's commandWindows). event, marks and matcher are for the
+    names reminder, which goes in the same way under another event.
     """
     new = json.loads(json.dumps(settings))
     hooks = new.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError('"hooks" in settings.json is not an object')
-    groups = hooks.setdefault("SessionStart", [])
+    groups = hooks.setdefault(event, [])
     if not isinstance(groups, list):
-        raise ValueError('"hooks.SessionStart" in settings.json is not a list')
+        raise ValueError(f'"hooks.{event}" in settings.json is not a list')
     entry = hook if isinstance(hook, dict) else {"type": "command", "command": hook, "timeout": 30}
     entry = {**entry, **(extra or {})}
     before = json.dumps(groups, sort_keys=True)
@@ -89,7 +91,7 @@ def merge(settings: dict, hook: dict | str, extra: dict | None = None) -> tuple[
             continue
         kept = []
         for h in g["hooks"]:
-            if isinstance(h, dict) and all(m in hook_entry.text(h) for m in MARKS):
+            if isinstance(h, dict) and all(m in hook_entry.text(h) for m in marks):
                 if placed:
                     continue             # a second copy, from an older version or another checkout
                 h, placed = entry, True
@@ -98,7 +100,7 @@ def merge(settings: dict, hook: dict | str, extra: dict | None = None) -> tuple[
             groups.remove(g)
         g["hooks"] = kept
     if not placed:
-        groups.append({"matcher": "startup", "hooks": [entry]})
+        groups.append({**({"matcher": matcher} if matcher else {}), "hooks": [entry]})
     return new, json.dumps(groups, sort_keys=True) != before
 
 
