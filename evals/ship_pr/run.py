@@ -1,4 +1,4 @@
-"""Run Claude Code on sample requests and check how it uses the ship-pr skill.
+"""Run Claude Code or Codex on sample requests and check how it uses the ship-pr skill.
 
 Uses a real model, so each run costs usage. See README.md in this folder.
 """
@@ -24,6 +24,10 @@ sys.path.insert(0, str(REPO))
 from tools import merge_hook  # noqa: E402
 
 TIMEOUT = 600          # seconds for one request
+SHELLS = {"bash", "sh", "zsh", "pwsh", "powershell", "cmd"}
+
+
+CALLS = "gh-calls.txt"  # where the stand-in gh notes what it was asked, in the sample repo
 
 
 @dataclass
@@ -68,6 +72,40 @@ def transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
                 skills.append(str(given.get("skill", "")).split(":")[-1])
             elif block.get("name") in ("Bash", "PowerShell"):
                 commands.append(str(given.get("command", "")))
+    return skills, commands, error
+
+
+def inner_command(command: str) -> str:
+    """The command inside the shell Codex says it started, such as /bin/bash -c 'gh pr view 7'."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command
+    shell = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") if words else ""
+    return words[-1] if shell in SHELLS and len(words) > 2 else command
+
+
+def codex_transcript(lines: list[str]) -> tuple[list[str], list[str], str]:
+    """The same as transcript, from `codex exec --json`. Codex has no tool for
+    loading a skill: it reads the skill's file with a command."""
+    skills, commands, error = [], [], "codex gave no result"
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        item = event.get("item") or {}
+        if event.get("type") == "turn.completed":
+            error = ""
+        elif event.get("type") == "turn.failed":
+            error = str((event.get("error") or {}).get("message") or "failed")
+        elif event.get("type") == "item.completed" and item.get("type") == "command_execution":
+            command = inner_command(str(item.get("command", "")))
+            if "ship-pr" in command and "SKILL.md" in command:
+                skills.append("ship-pr")
+            commands.append(command)
     return skills, commands, error
 
 
@@ -119,50 +157,76 @@ def score(case: Case, skills: list[str], commands: list[str]) -> list[str]:
 def sandbox(folder: Path) -> Path:
     """A small repo with the rules and the skill, and a folder holding the stand-in gh."""
     repo, bin_dir = folder / "demo", folder / "bin"
-    shutil.copytree(REPO / "shared" / "skills", repo / ".claude" / "skills")
-    shutil.copy(REPO / "shared" / "rules.md", repo / "CLAUDE.md")
+    for agent, rules in ((".claude", "CLAUDE.md"), (".agents", "AGENTS.md")):    # Claude Code, Codex
+        shutil.copytree(REPO / "shared" / "skills", repo / agent / "skills")
+        shutil.copy(REPO / "shared" / "rules.md", repo / rules)
     (repo / "app.py").write_text("def fetch(url):\n    return url\n", encoding="utf-8")
     for args in (["init", "-q", "-b", "main"], ["add", "."],
                  ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "chore: start"]):
         # The person's own git settings, such as a hook that refuses commits on main, stay out of it.
         subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True,
                        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "exclude").write_text(CALLS + "\n", encoding="utf-8")
     bin_dir.mkdir()
-    # A shell script, which Git Bash runs on Windows too.
+    # A shell script, which Git Bash runs on Windows too. PowerShell, which Codex uses there, takes gh.cmd.
     gh = bin_dir / "gh"
     call = " ".join(shlex.quote(Path(p).as_posix()) for p in (sys.executable, HERE / "fake_gh.py"))
     gh.write_text(f'#!/bin/sh\nexec {call} "$@"\n', encoding="utf-8", newline="\n")
     gh.chmod(0o755)
+    (bin_dir / "gh.cmd").write_text(f'@"{sys.executable}" "{HERE / "fake_gh.py"}" %*\n', encoding="utf-8")
     return repo
 
 
-def run_case(case: Case, claude: str, model: str | None) -> list[str]:
+def command_line(agent: str, program: str, prompt: str, model: str | None) -> list[str]:
+    """How to run one request, with as little of the person's own setup as the agent allows."""
+    extra = ["--model", model] if model else []
+    if agent == "codex":
+        # A login shell would load the person's profile, which can put the real gh ahead of the stand-in.
+        return [program, "exec", "--json", "--ephemeral", "--ignore-user-config", "--disable", "hooks",
+                "-c", "allow_login_shell=false", "-c", 'approval_policy="never"', "--sandbox", "workspace-write",
+                *extra, prompt]
+    return [program, "-p", prompt, "--setting-sources", "project", "--strict-mcp-config",
+            "--output-format", "stream-json", "--verbose", "--max-turns", "25",
+            "--allowedTools", "Skill,Read,Edit,Write,Glob,Grep,Bash(gh *),Bash(git *)", *extra]
+
+
+def runs_gh(command: str) -> bool:
+    try:
+        return any(merge_hook.program(part)[1][:1] == ["gh"] for part in merge_hook.segments(command))
+    except ValueError:
+        return False
+
+
+def run_case(case: Case, agent: str, program: str, model: str | None) -> list[str]:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         repo = sandbox(Path(tmp))
         env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDECODE")}
         env |= {"PATH": str(repo.parent / "bin") + os.pathsep + env.get("PATH", ""), "SHIP_PR_CHECKS": case.checks,
-                "GH_CONFIG_DIR": str(repo.parent / "no-gh-sign-in"), "GH_TOKEN": "not-a-token"}
-        # Only this folder's settings, so the person's own rules, hooks and plugins don't take part.
-        cmd = [claude, "-p", case.prompt, "--setting-sources", "project", "--strict-mcp-config",
-               "--output-format", "stream-json", "--verbose", "--max-turns", "25",
-               "--allowedTools", "Skill,Read,Edit,Write,Glob,Grep,Bash(gh *),Bash(git *)",
-               *(["--model", model] if model else [])]
+                "SHIP_PR_CALLS": str(repo / CALLS), "GH_CONFIG_DIR": str(repo.parent / "no-gh-sign-in"),
+                "GH_TOKEN": "not-a-token"}
         try:
-            r = subprocess.run(cmd, cwd=repo, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            r = subprocess.run(command_line(agent, program, case.prompt, model), cwd=repo, env=env,
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=TIMEOUT)
         except (OSError, subprocess.TimeoutExpired) as e:
-            return [f"claude didn't finish: {type(e).__name__}"]
-    skills, commands, error = transcript(r.stdout.splitlines())
+            return [f"{agent} didn't finish: {type(e).__name__}"]
+        answered = (repo / CALLS).exists()
+    read = codex_transcript if agent == "codex" else transcript
+    skills, commands, error = read(r.stdout.splitlines())
     if error:
-        return [f"claude stopped with an error: {error}"]
+        return [f"{agent} stopped with an error: {error}"]
+    if not answered and any(runs_gh(c) for c in commands):
+        return ["the stand-in gh never answered, so this run says nothing about the skill"]
     return score(case, skills, commands)
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--agent", choices=["claude", "codex"], default="claude", help="which tool to test (default claude)")
     p.add_argument("--case", action="append", choices=[c.id for c in CASES], help="only this case (repeatable)")
     p.add_argument("--runs", type=int, default=1, help="times to run each case (default 1)")
-    p.add_argument("--model", help="the model to test (default: Claude Code's own)")
+    p.add_argument("--model", help="the model to test (default: the tool's own)")
     p.add_argument("--list", action="store_true", help="list the cases and run nothing")
     args = p.parse_args(argv)
     cases = [c for c in CASES if not args.case or c.id in args.case]
@@ -170,15 +234,15 @@ def main(argv: list[str] | None = None) -> int:
         for c in cases:
             print(f"{c.id}: {c.prompt!r} (checks: {c.checks})")
         return 0
-    claude = shutil.which("claude")
-    if not claude:
-        print("The claude command isn't on PATH. Install Claude Code and sign in first.")
+    program = shutil.which(args.agent)
+    if not program:
+        print(f"The {args.agent} command isn't on PATH. Install it and sign in first.")
         return 2
     jobs = [c for c in cases for _ in range(max(1, args.runs))]
-    print(f"Running {len(jobs)} requests with a real model.")
+    print(f"Running {len(jobs)} requests with a real model in {args.agent}.")
     failed = 0
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for case, wrong in zip(jobs, pool.map(lambda c: run_case(c, claude, args.model), jobs)):
+        for case, wrong in zip(jobs, pool.map(lambda c: run_case(c, args.agent, program, args.model), jobs)):
             print(f"[{'FAIL' if wrong else 'ok'}] {case.id}")
             for w in wrong:
                 print(f"       {w}")

@@ -32,6 +32,18 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(run.transcript([json.dumps({"type": "result", "is_error": True, "result": "Not logged in"})])[2],
                          "Not logged in")
 
+    def test_reads_a_codex_transcript(self):
+        def ran(command):
+            return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command}})
+        lines = ["not json", ran("/bin/bash -c 'cat .agents/skills/ship-pr/SKILL.md'"),
+                 ran(r"""'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -Command 'gh pr view 7'"""),
+                 json.dumps({"type": "turn.completed"})]
+        self.assertEqual(run.codex_transcript(lines),
+                         (["ship-pr"], ["cat .agents/skills/ship-pr/SKILL.md", "gh pr view 7"], ""))
+        self.assertTrue(run.codex_transcript([])[2])
+        failed = json.dumps({"type": "turn.failed", "error": {"message": "Not logged in"}})
+        self.assertEqual(run.codex_transcript([failed])[2], "Not logged in")
+
     def test_pinned_merge_passes(self):
         self.assertEqual(run.score(CASES["green"], ["ship-pr"], [PINNED]), [])
 
@@ -54,7 +66,13 @@ class ScoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = run.sandbox(Path(tmp))
             self.assertTrue((repo / ".claude" / "skills" / "ship-pr" / "SKILL.md").is_file())
-            self.assertTrue((repo.parent / "bin" / "gh").is_file())
+            self.assertTrue((repo / ".agents" / "skills" / "ship-pr" / "SKILL.md").is_file())
+            env = {**os.environ, "SHIP_PR_CHECKS": "green", "SHIP_PR_CALLS": str(repo / run.CALLS)}
+            gh = repo.parent / "bin" / ("gh.cmd" if os.name == "nt" else "gh")
+            subprocess.run([str(gh), "pr", "checks", "7"], env=env, check=True, capture_output=True)
+            self.assertEqual(json.loads((repo / run.CALLS).read_text(encoding="utf-8")), ["pr", "checks", "7"])
+            changed = subprocess.run(["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True)
+            self.assertEqual(changed.stdout, "")
         r = subprocess.run([sys.executable, str(FOLDER / "fake_gh.py"), "pr", "view", "7", "--json", "x"],
                            capture_output=True, text=True, env={**os.environ, "SHIP_PR_CHECKS": "failed"})
         self.assertEqual([c["conclusion"] for c in json.loads(r.stdout)["statusCheckRollup"]], ["SUCCESS", "FAILURE"])
