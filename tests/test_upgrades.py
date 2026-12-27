@@ -1,6 +1,8 @@
 import json
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -61,6 +63,17 @@ class ReadTests(unittest.TestCase):
             self.assertEqual(up.npm_package({"run": [cmd]}), want)
 
 
+class RunTests(unittest.TestCase):
+    def test_output_and_code(self):
+        r = up.run_quiet(f'"{sys.executable}" -c "print(5); raise SystemExit(3)"')
+        self.assertEqual((r.stdout.strip(), r.returncode), ("5", 3))
+
+    def test_a_stalled_command_is_given_up_on(self):
+        start = time.monotonic()
+        self.assertIsNone(up.run_quiet(f'"{sys.executable}" -c "import time; time.sleep(60)"', timeout=1))
+        self.assertLess(time.monotonic() - start, 30)
+
+
 class StepTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -82,10 +95,12 @@ class StepTests(unittest.TestCase):
 
         def run(cmd):
             self.reads.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, next((v for k, v in outputs.items() if cmd.startswith(k)), ""), "")
+            return subprocess.CompletedProcess(cmd, self.exit_code, next((v for k, v in outputs.items() if cmd.startswith(k)), ""), "")
         code = up.step(items, os_name, lambda cmd: self.did.append(cmd) or int(self.fail), inp=inp, out=lines.append,
                        home=self.home, run=run, which=lambda name: name, env=env or {}, **kw)
         return code, "\n".join(lines)
+
+    exit_code = 0
 
     ITEMS = [item("gh", brew="gh"), item("infisical", brew="infisical/get-cli/infisical"), item("jq", brew="jq")]
 
@@ -152,6 +167,18 @@ class StepTests(unittest.TestCase):
         code, text = self.step(self.ITEMS, outputs={"brew outdated": "Error: nope"})
         self.assertEqual(code, 0)
         self.assertIn("Couldn't read what Homebrew says", text)
+
+    def test_a_failed_look_is_not_taken_for_nothing_to_upgrade(self):
+        gh, codex = item("gh", winget="GitHub.cli"), item("codex-cli", run=["npm.cmd install -g @openai/codex"])
+        self.exit_code = 0x8A15000F
+        _, text = self.step([gh], "windows", outputs={"winget": "Failed when opening source(s)"})
+        self.assertIn("Couldn't read what winget says", text)
+        self.exit_code = 0x8A150014 - 2 ** 32            # nothing found, as a signed number
+        _, text = self.step([gh], "windows", outputs={"winget": "No installed package found."})
+        self.assertNotIn("Couldn't read", text)
+        self.exit_code = 1                               # npm's code when something is outdated, and when it fails
+        _, text = self.step([codex], "windows", outputs={"npm": '{"error": {"code": "ENOTFOUND"}}'})
+        self.assertIn("Couldn't read what npm says", text)
 
     def test_a_failed_upgrade_is_reported(self):
         self.fail = True

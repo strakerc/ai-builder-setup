@@ -21,10 +21,15 @@ jobs:
         shell: cmd
         continue-on-error: true
         run: |
-          winget --version
-          winget upgrade --accept-source-agreements --disable-interactivity > raw.txt
-          python -X utf8 -c "print(ascii(open('raw.txt',encoding='utf-8',errors='replace').read()[:6000]))"
-          winget list --id Git.Git --exact --upgrade-available --accept-source-agreements --disable-interactivity
+          winget upgrade --source winget --disable-interactivity > raw.txt
+          echo code %ERRORLEVEL%
+          winget upgrade --id Git.Git --exact --source winget --disable-interactivity
+          echo code %ERRORLEVEL%
+          winget list --id No.Such --exact --upgrade-available --source winget
+          echo code %ERRORLEVEL%
+          winget list --id Git.Git --exact --upgrade-available --source winget
+          echo code %ERRORLEVEL%
+      - run: python -m unittest tests.test_upgrades tests.test_names_hook
       - if: runner.os == 'macOS'
         continue-on-error: true
         run: brew update --quiet; brew outdated --json=v2 | head -60

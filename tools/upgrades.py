@@ -29,14 +29,18 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from tools import machine_status, releases
 
 TIMEOUT = 300              # seconds; winget is slow to start on an old laptop
-WINGET_READ = "--accept-source-agreements --disable-interactivity"
+# Only winget's own source: the Microsoft Store one has terms to accept, and its apps update themselves.
+WINGET_READ = "--source winget --accept-source-agreements --disable-interactivity"
+WINGET_NOTHING = (0, 0x8A150014, 0x8A15002B)     # done, no package found, no upgrade that applies
 NPM_INSTALL = re.compile(r"npm(?:\.cmd)? install -g (?:--\S+ )*(@?[\w./-]+)$")
 
 
@@ -57,11 +61,29 @@ class Upgrade:
         return f"{self.item['name']}: {self.have} to {self.latest}" + (" (a new major version)" if self.major else "")
 
 
-def run_quiet(cmd: str) -> subprocess.CompletedProcess | None:
+def run_quiet(cmd: str, timeout: float = TIMEOUT) -> subprocess.CompletedProcess | None:
+    """Run a command that only reads. None if it couldn't run or took longer than timeout.
+
+    Output goes to temporary files, not pipes, and a timeout ends everything the
+    shell started. Otherwise a stalled winget would outlive its cmd.exe, hold
+    the pipes open and keep this waiting."""
     try:
-        return subprocess.run(cmd, shell=True, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              timeout=TIMEOUT, encoding="utf-8", errors="replace")
-    except (OSError, subprocess.TimeoutExpired):
+        with tempfile.TemporaryFile() as o, tempfile.TemporaryFile() as e:
+            proc = subprocess.Popen(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=o, stderr=e,
+                                    start_new_session=os.name != "nt")
+            try:
+                proc.wait(timeout)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+                else:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                return None
+            o.seek(0)
+            e.seek(0)
+            return subprocess.CompletedProcess(cmd, proc.returncode, o.read().decode("utf-8", "replace"),
+                                               e.read().decode("utf-8", "replace"))
+    except (OSError, subprocess.SubprocessError):
         return None
 
 
@@ -112,6 +134,8 @@ def read_winget(text: str, ids: list[str]) -> tuple[dict[str, tuple[str, str]], 
 def read_npm(text: str) -> dict[str, tuple[str, str]]:
     """{package: (installed, latest)} from `npm outdated -g --json`."""
     data = json.loads(text or "{}")
+    if "error" in data:
+        raise ValueError(data["error"])
     return {name: (e["current"], e["latest"]) for name, e in data.items()
             if isinstance(e, dict) and e.get("current") and e.get("latest") and e["current"] != e["latest"]}
 
@@ -125,7 +149,7 @@ def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, whi
         """What read makes of the command's output, or None with a line saying it failed."""
         r = run(cmd)
         try:
-            return read(r.stdout)
+            return read(r)
         except (AttributeError, KeyError, TypeError, ValueError):   # it didn't run, or printed something else
             out(f"Couldn't read what {name} says is outdated, so its tools were skipped. To look yourself: {cmd}")
             return None
@@ -133,14 +157,18 @@ def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, whi
     if os_name == "mac" and which("brew"):
         if refresh:
             run("brew update --quiet")       # only Homebrew's own lists; `outdated` compares against them
-        got = ask("Homebrew", "brew outdated --json=v2", read_brew) or {}
+        got = ask("Homebrew", "brew outdated --json=v2", lambda r: read_brew(r.stdout)) or {}
         for iid, spec in specs.items():
             for kind in ("brew", "cask"):
                 if kind in spec and (kind, spec[kind].rsplit("/", 1)[-1]) in got:
                     found[iid] = got[kind, spec[kind].rsplit("/", 1)[-1]]
     ids = {spec["winget"]: iid for iid, spec in specs.items() if "winget" in spec}
     if os_name == "windows" and ids and which("winget"):
-        got, unsure = ask("winget", f"winget upgrade {WINGET_READ}", lambda t: read_winget(t, list(ids))) or ({}, [])
+        def table(r):
+            if r.returncode & 0xFFFFFFFF not in WINGET_NOTHING:
+                raise ValueError(r.returncode)
+            return read_winget(r.stdout, list(ids))
+        got, unsure = ask("winget", f"winget upgrade {WINGET_READ}", table) or ({}, [])
         for wid in unsure:
             r = run(f"winget list --id {wid} --exact --upgrade-available {WINGET_READ}")
             got.update(read_winget(r.stdout, [wid])[0] if r else {})
@@ -148,7 +176,7 @@ def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, whi
     packages = {pkg: iid for iid, spec in specs.items() if (pkg := npm_package(spec))}
     if packages and which("npm"):
         npm = "npm.cmd" if os_name == "windows" else "npm"
-        got = ask("npm", f"{npm} outdated -g --json", read_npm) or {}
+        got = ask("npm", f"{npm} outdated -g --json", lambda r: read_npm(r.stdout)) or {}
         found.update({packages[p]: versions for p, versions in got.items() if p in packages})
     return found
 
