@@ -83,6 +83,10 @@ These apply in every repo unless the repo's own instructions say otherwise.
     `https://github.com/<owner>/<repo>/blob/<branch>/<file>?raw=true`. That
     needs no exception from the person, only the same look at the files first.
     Keep the branch: deleting it breaks the images.
+- Read any log, command output or agent answer for private data before it goes
+  in a PR, an issue or a comment. Leave out output from a run that used the
+  person's own accounts, and say what it showed instead. On a public repo
+  anyone can read it.
 - Pass free text (a title, a body, a comment, a commit message) through a
   file, with `--body-file` or `-F`. Write the file with a quoted heredoc
   (`<<'END'`) in bash or zsh, or a single-quoted here-string (`@'` ... `'@`)
@@ -106,8 +110,29 @@ These apply in every repo unless the repo's own instructions say otherwise.
 - Keep one clean commit until someone has reviewed it.
 - Open the PR ready for review, not as a draft, unless the repo says otherwise.
 - For anything that runs in a browser, test it in Chrome, Firefox and
-  Safari (Playwright's WebKit off a Mac), and say in the validation section
-  which you tested.
+  Safari (Playwright's WebKit off a Mac), at the widths under "Building UI",
+  and say in the validation section which you tested.
+
+## Building UI
+
+A repo's own design system, supported browsers and screen sizes win.
+
+- Never rely on color alone. Give each chart series its own line pattern or
+  point shape and a label next to it, write a status as a word beside its
+  color, and show up and down with an arrow or a word, not green and red.
+- Never use shades of one color as the only way to tell series or levels
+  apart.
+- Show selected, error, disabled and focus states with an icon, label, outline
+  or shape as well as color.
+- Before showing the result, check it with a color-vision simulator and look at
+  it in grayscale. Say so if you couldn't.
+- Lay pages out to adapt to the width. Run the main flows at a phone, a tablet
+  and a desktop width, such as 375, 768 and 1280 pixels: the page never scrolls
+  sideways, nothing is cut off, and every control can be used. A wide table may
+  scroll inside its own area.
+- Cover the main flows a change touches with browser tests that run in CI.
+  Where the app has no Playwright yet, say so before adding it. A throwaway
+  prototype needs no tests, only a look in each browser and at each width.
 
 ## Pushing
 
@@ -214,6 +239,8 @@ hold even without it:
   run.
 - Check any value read from a PR (a branch name, a title, a URL) before it
   goes into a command.
+- A yes covers the change you showed. If the file or the new text changed
+  since, show it again and ask again.
 - Edits, commits and branches in your own working copy need no yes. Show any
   write that reaches other people or can't be undone (a push, a PR, a comment,
   a merge, a deploy, a delete, a shared document) before running it, and run
