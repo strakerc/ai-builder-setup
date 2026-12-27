@@ -14,12 +14,14 @@ This module tells people who already ran the setup that there's something new:
                                             at most once a week (for the
                                             session-start hooks)
 
-The setup's state (the version whose rules were last installed, and when the
-last check ran) lives in ~/.ai-builder-setup/state.json.
+The setup's state (the version whose rules were last installed, the last version
+whose release notes were shown, and when the last check ran) lives in
+~/.ai-builder-setup/state.json.
 """
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -35,6 +37,9 @@ REPO = Path(__file__).resolve().parent.parent
 VERSION_FILE = REPO / "version.txt"
 CHANGELOG = "CHANGELOG.md"
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+# The references release-please puts at the end of a bullet: ([#35](url)) ([093d518](url)), closes [#12](url)
+_REF = r"\[(?:[\w./-]*#\d+|[0-9a-f]{7,40})\]\([^)\s]*\)"
+TRAILING_REFS = re.compile(rf"(?:\s+\({_REF}\)|,\s+(?:closes|refs)(?:,?\s+{_REF})+)+\s*$")
 NOTIFY_EVERY = 7 * 24 * 60 * 60   # seconds between the hook's checks, and so its notices
 NOTIFY_FETCH_TIMEOUT = 10         # seconds; keeps a session start from hanging
 
@@ -82,7 +87,33 @@ def record_rules_installed(home: Path | None = None, repo: Path = REPO) -> None:
         return
     state = load_state(home)
     state["rules_version"] = fmt(v)
+    state.setdefault("notes_version", fmt(v))   # a fresh setup has seen everything up to here
     save_state(state, home)
+
+
+def notes_seen(home: Path | None = None) -> tuple[int, int, int] | None:
+    """The last version whose release notes were shown here, or else whose rules
+    were installed. None when neither is usable."""
+    state = load_state(home)
+    for key in ("notes_version", "rules_version"):
+        try:
+            v = parse(state.get(key))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if v:
+            return v
+    return None
+
+
+def remember_notes(v: tuple[int, int, int], home: Path | None = None) -> None:
+    """Note that the release notes up to v were shown. Never goes back to an older version."""
+    v = max(v, notes_seen(home) or v)
+    state = load_state(home)
+    state["notes_version"] = fmt(v)
+    try:
+        save_state(state, home)
+    except OSError:   # the worst case is showing the same notes again
+        pass
 
 
 # ---------------------------------------------------------------- git
@@ -145,6 +176,22 @@ def notes_between(changelog: str, have: tuple[int, int, int] | None,
         end = marks[i + 1].start() if i + 1 < len(marks) else len(changelog)
         keep.append(changelog[m.start():end].strip())
     return "\n\n".join(keep)
+
+
+def readable(notes: str) -> str:
+    """CHANGELOG sections as plain text for a terminal: no Markdown headings, and
+    no scope or issue and commit links around each bullet. Anything else stays."""
+    lines = []
+    for line in notes.splitlines():
+        if m := re.match(r"##\s+\[?(\d+\.\d+\.\d+)\]?(?:\([^)]*\))?(.*)", line):
+            line = f"v{m[1]}{m[2]}"
+        elif m := re.match(r"###+\s+(.+)", line):
+            line = f"{m[1].rstrip()}:"
+        elif m := re.match(r"(\s*)[*-]\s+(?:\*\*[^*]+:\*\*\s+)?(.*)", line):
+            line = f"{m[1]}- {TRAILING_REFS.sub('', m[2])}"
+        # Only whole entities: html.unescape alone also changes the &lt in a link's ?a=1&lt=2.
+        lines.append(re.sub(r"&#?\w+;", lambda e: html.unescape(e[0]), line))
+    return re.sub(r"\n(?:[ \t]*\n)+", "\n\n", "\n".join(lines))
 
 
 def worktree_clean(repo: Path = REPO) -> bool:
@@ -252,7 +299,9 @@ def status(repo: Path = REPO, home: Path | None = None, out=print) -> int:
 def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=input, out=print,
            install_rules=None, show_status=None, home: Path | None = None, to: str | None = None,
            commit: str | None = None, offer=None) -> int:
-    """Show what's new since this checkout's version, ask, then fast-forward to it.
+    """Show what's new since the notes last shown here (or this checkout's version,
+    if that's older), ask, then fast-forward to it. A checkout someone already
+    pulled to the latest release still gets the notes they haven't seen.
 
     Then the rules step, the list of anything else on this machine that's
     behind, and an offer of the tools it doesn't have that weren't declined. With yes (Claude, after the person said yes to a dry run) it doesn't
@@ -275,6 +324,7 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
         out("Couldn't reach GitHub (git fetch failed). Nothing was changed.")
         return 1
     latest = latest_tag(repo)
+    seen = notes_seen(home)
     if pinned is not None:
         found = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{fmt(pinned)}^{{commit}}")
         if not found or found.returncode != 0:
@@ -295,6 +345,13 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
     if have is not None and latest <= have:
         out(f"You're on the latest release ({fmt(have)}).")
         out("")
+        unseen = readable(notes_between(changelog_at(have, repo), seen, have)) if seen and seen < have else ""
+        if unseen:
+            out(f"What changed since you last looked ({fmt(seen)} to {fmt(have)}):")
+            out(unseen)
+            out("")
+            if not dry_run:
+                remember_notes(have, home)
         status_code = status(repo, home, out) if show_status is None else show_status()
         out("")
         offer_code = (offer or (lambda: run_new_offers(repo, out, list_only=yes, dry_run=dry_run)))()
@@ -305,9 +362,10 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
         return 1
     sha = target.stdout.strip()
 
-    notes = notes_between(changelog_at(latest, repo), have, latest)
+    since = min(have, seen or have) if have else None
+    notes = readable(notes_between(changelog_at(latest, repo), since, latest))
     out("")
-    out(f"What's new in {fmt(latest)}:" if have is None else f"What changed from {fmt(have)} to {fmt(latest)}:")
+    out(f"What's new in {fmt(latest)}:" if since is None else f"What changed from {fmt(since)} to {fmt(latest)}:")
     out(notes or "(no release notes found)")
     out("")
 
@@ -339,6 +397,7 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
         out("If git names files that would be overwritten, move them somewhere else and run update again.")
         return 1
     out(f"Updated to {fmt(latest)}.")
+    remember_notes(latest, home)   # before the rules step, a new process that writes the same file
     out("")
     if yes:
         out("The working rules may have changed. Here's the change, as a dry run:")

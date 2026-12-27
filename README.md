@@ -210,7 +210,9 @@ python machine_setup.py update
 
 1. Shows what changed since your version and asks before it moves this
    checkout to the new release. `update --dry-run` shows the notes and
-   changes nothing but the list of release tags git keeps.
+   changes nothing but the list of release tags git keeps. If you moved the
+   checkout yourself with `git pull`, the next `update` still shows the notes
+   you haven't seen.
 2. Runs the rules step, which shows any change to the working rules and
    skills and asks again.
 3. Lists anything else on this machine that's now older than the checkout:
@@ -254,6 +256,17 @@ each merge to `main` with a Conventional Commit message (`feat: ...`,
 `fix: ...`, `docs: ...`) updates a release PR, and merging that PR tags the
 release. `chore:`, `ci:`, `test:` and `refactor:` merges don't make a release
 on their own.
+
+What `update` shows comes from the "Release note" section of each PR's
+description: one plain sentence per change, saying what's different for the
+person reading it. release-please uses those sentences in place of the PR's
+title, so squash-merge every PR. An empty section falls back to the title. A
+note release-please can't read would drop the change from the release without
+an error, so the `release-note` check fails the PR first. To fix a note after
+the merge but before the release, edit the merged PR's description and rerun
+the `release-please` workflow.
+A `Release-As: 2.0.0` line goes in that section too, since the merge commit's
+message isn't read when the section has a note.
 
 The rules, skills and PR template change how agents work, so a change to
 them is a release even when no code changes. Use `feat:` when it adds or

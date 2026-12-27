@@ -124,7 +124,9 @@ def sandbox(folder: Path) -> Path:
     (repo / "app.py").write_text("def fetch(url):\n    return url\n", encoding="utf-8")
     for args in (["init", "-q", "-b", "main"], ["add", "."],
                  ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "chore: start"]):
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+        # The person's own git settings, such as a hook that refuses commits on main, stay out of it.
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True,
+                       env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
     bin_dir.mkdir()
     # A shell script, which Git Bash runs on Windows too.
     gh = bin_dir / "gh"

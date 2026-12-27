@@ -1,0 +1,29 @@
+# Checks a PR's release note, since release-please drops a change whose note it
+# can't read. Runs again when the description is edited.
+name: release-note
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-note-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-note:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m tools.release_note
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}

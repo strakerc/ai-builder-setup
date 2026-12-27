@@ -1,7 +1,7 @@
 # Changelog
 
 Each release of this setup, newest first. Release notes are written by
-release-please from the Conventional Commit messages on main; run
+release-please from the "Release note" section of each merged PR; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
@@ -10,30 +10,30 @@ update.
 
 ### Features
 
-* **rules:** new document and review rules, screenshot fallback ([#34](https://github.com/strakerc/ai-builder-setup/issues/34)) ([0066335](https://github.com/strakerc/ai-builder-setup/commit/00663357c33a41283a10c45a29adf218869f7f56))
-* **setup:** report leftovers, offer tear, test docs and ship-pr ([#35](https://github.com/strakerc/ai-builder-setup/issues/35)) ([093d518](https://github.com/strakerc/ai-builder-setup/commit/093d5185dc9f6dc752aeb84ad2a7f5bebcee04d6))
+* **rules:** The working rules now tell your agent to warn you when someone else just saved a shared document, to stop polishing once you say to merge, and to put screenshots on their own branch when `gh` can't upload them. ([#34](https://github.com/strakerc/ai-builder-setup/issues/34)) ([0066335](https://github.com/strakerc/ai-builder-setup/commit/00663357c33a41283a10c45a29adf218869f7f56))
+* **setup:** `check` and `update` now list what an earlier setup left behind, such as a skill that loads twice, with how to fix each one, and `fix` offers tear, a free tool for finding timing bugs. ([#35](https://github.com/strakerc/ai-builder-setup/issues/35)) ([093d518](https://github.com/strakerc/ai-builder-setup/commit/093d5185dc9f6dc752aeb84ad2a7f5bebcee04d6))
 
 
 ### Bug Fixes
 
-* **hooks:** start without a shell, know queues and missing checks ([#33](https://github.com/strakerc/ai-builder-setup/issues/33)) ([c3e2f07](https://github.com/strakerc/ai-builder-setup/commit/c3e2f070b45bc8ba51816239e953d42d15205434))
+* **hooks:** The merge hook no longer blocks a PR that's behind a base with a merge queue, and asks you when a PR's checks haven't started yet. Both Claude Code hooks now start without a shell, so run `update --status` to see which to add again. ([#33](https://github.com/strakerc/ai-builder-setup/issues/33)) ([c3e2f07](https://github.com/strakerc/ai-builder-setup/commit/c3e2f070b45bc8ba51816239e953d42d15205434))
 
 ## [1.5.1](https://github.com/strakerc/ai-builder-setup/compare/v1.5.0...v1.5.1) (2026-12-24)
 
 
 ### Bug Fixes
 
-* **setup:** drop 'all' from the install pick-lists ([#30](https://github.com/strakerc/ai-builder-setup/issues/30)) ([48c3de6](https://github.com/strakerc/ai-builder-setup/commit/48c3de65fef5329cc5b7bb3bc761a3d627837eed))
-* **setup:** never install Docker Desktop without an explicit yes ([#28](https://github.com/strakerc/ai-builder-setup/issues/28)) ([f60cca0](https://github.com/strakerc/ai-builder-setup/commit/f60cca0d86dabd4f7b5656c587df0a54be9adabc))
-* **update:** show the update notice weekly, not every session ([#31](https://github.com/strakerc/ai-builder-setup/issues/31)) ([609ad71](https://github.com/strakerc/ai-builder-setup/commit/609ad7150edfaca3ca665753c315bdc95b97a5b5))
+* **setup:** The install lists no longer accept `all`: you type the number of each tool you want, so nothing is installed by accident. ([#30](https://github.com/strakerc/ai-builder-setup/issues/30)) ([48c3de6](https://github.com/strakerc/ai-builder-setup/commit/48c3de65fef5329cc5b7bb3bc761a3d627837eed))
+* **setup:** Docker Desktop is installed only after its own question, which spells out what it costs you, and on Windows only once WSL 2 is there. ([#28](https://github.com/strakerc/ai-builder-setup/issues/28)) ([f60cca0](https://github.com/strakerc/ai-builder-setup/commit/f60cca0d86dabd4f7b5656c587df0a54be9adabc))
+* **update:** The notice that a new release is out now shows at most once a week, not at every session start. ([#31](https://github.com/strakerc/ai-builder-setup/issues/31)) ([609ad71](https://github.com/strakerc/ai-builder-setup/commit/609ad7150edfaca3ca665753c315bdc95b97a5b5))
 
 ## [1.5.0](https://github.com/strakerc/ai-builder-setup/compare/v1.4.0...v1.5.0) (2026-12-14)
 
 
 ### Features
 
-* **update:** guide returning users through the whole upgrade ([#25](https://github.com/strakerc/ai-builder-setup/issues/25)) ([a2d3bd8](https://github.com/strakerc/ai-builder-setup/commit/a2d3bd82aacb0ded91552cfc8f3e3dedb65b9b04))
-* **update:** remember a no, offer new tools, version the rules block ([#26](https://github.com/strakerc/ai-builder-setup/issues/26)) ([b513851](https://github.com/strakerc/ai-builder-setup/commit/b5138519b06cf61b10ab8a10cce10e476aa33ab6))
+* **update:** `update` now ends with a list of everything on this machine that's older than the release, with the command for each and who runs it. ([#25](https://github.com/strakerc/ai-builder-setup/issues/25)) ([a2d3bd8](https://github.com/strakerc/ai-builder-setup/commit/a2d3bd82aacb0ded91552cfc8f3e3dedb65b9b04))
+* **update:** `update` now offers new tools and remembers the ones you say no to, and tells you when your working rules are older, newer or edited by hand. ([#26](https://github.com/strakerc/ai-builder-setup/issues/26)) ([b513851](https://github.com/strakerc/ai-builder-setup/commit/b5138519b06cf61b10ab8a10cce10e476aa33ab6))
 
 ## [1.4.0](https://github.com/strakerc/ai-builder-setup/compare/v1.3.2...v1.4.0) (2026-12-14)
 
