@@ -9,6 +9,7 @@ and a few files both of them use:
 |---|---|
 | [`windows/`](windows/README.md) | The Windows guide (PowerShell 7, winget, Windows Terminal), plus two old script names kept as shims for the runner |
 | [`mac/`](mac/README.md) | The Mac guide (zsh, Oh My Zsh, Homebrew). **Untested on a Mac so far.** |
+| [`linux/`](linux/README.md) | What works on Linux, and how to update there. No tool installs yet |
 | [`machine_setup.py`](machine_setup.py) | The cross-OS setup runner (Python 3.12+, standard library only) |
 | [`catalog.toml`](catalog.toml) | Everything the runner checks and installs, with how to detect and install it on each OS |
 | [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`skills/`](shared/skills/) (skills installed with the rules), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
@@ -23,7 +24,11 @@ If this machine already has the setup, you don't need the steps below. From
 the folder you cloned it into, run:
 
 ```powershell
-python machine_setup.py update
+python machine_setup.py update      # Windows (PowerShell)
+```
+
+```bash
+python3 machine_setup.py update     # Mac or Linux
 ```
 
 It shows what changed since your version and asks before updating. Then it
@@ -32,6 +37,20 @@ on this machine that the new release changed, such as a hook, with the exact
 command for each, and offers tools you don't have yet and haven't said no to. Some of those you run yourself in your own
 terminal, because Claude doesn't change its own settings; the list says which.
 See [Staying up to date](#staying-up-to-date) for more.
+
+## What runs on each system
+
+| | Windows | Mac | Linux |
+|---|---|---|---|
+| Guide | [Windows](windows/README.md) | [Mac](mac/README.md) | [Linux](linux/README.md) |
+| Type the commands in | PowerShell 7 | Terminal | Any terminal |
+| Python command | `python` | `python3` | `python3` |
+| `check` and `fix`: find and install tools | Yes | Yes | No |
+| `rules`, `permissions`, `hook`, `merge-hook`, `names-hook` | Yes | Yes | Yes |
+| `update` | Yes | Yes | Yes, without offers of new tools |
+| Upgrade offers in `update` | winget and npm | Homebrew and npm | Homebrew and npm |
+
+The unit tests run on all three for every PR.
 
 ## New machine
 
@@ -55,7 +74,7 @@ pwsh -NoProfile -File .\setup.ps1      # Windows (PowerShell)
 ```
 
 ```bash
-sh ./setup.sh                          # Mac (Terminal), or Git Bash
+sh ./setup.sh                          # Mac or Linux
 ```
 
 Each one prints which guide to follow, and says so if you ran the wrong one
@@ -63,18 +82,20 @@ for this OS.
 
 Or check by hand:
 
-| Where you are | Run | Windows | Mac |
-|---|---|---|---|
-| PowerShell 7 | `$IsWindows` | `True` | `False` |
-| Windows PowerShell 5.1 | `$env:OS` | `Windows_NT` | (5.1 only exists on Windows) |
-| zsh, bash or Git Bash | `uname -s` | `MINGW64_NT-...` | `Darwin` |
+| Where you are | Run | Windows | Mac | Linux |
+|---|---|---|---|---|
+| PowerShell 7 | `$IsWindows` | `True` | `False` | `False` |
+| Windows PowerShell 5.1 | `$env:OS` | `Windows_NT` | (Windows only) | (Windows only) |
+| zsh, bash or Git Bash | `uname -s` | `MINGW64_NT-...` | `Darwin` | `Linux` |
 
-Then go to [the Windows guide](windows/README.md) or
-[the Mac guide](mac/README.md). Each one gets you to Python 3.12+ first.
+Then go to [the Windows guide](windows/README.md),
+[the Mac guide](mac/README.md) or [the Linux guide](linux/README.md). Each one
+gets you to Python 3.12+ first.
 
 ## Step 1: Run the setup runner
 
-From the repo's root folder (on a Mac, type `python3` instead of `python`):
+From the repo's root folder (on a Mac or Linux, type `python3` instead of
+`python`; on Linux, start at the third step):
 
 1. **See what's missing.** This changes nothing:
 
@@ -173,6 +194,22 @@ From the repo's root folder (on a Mac, type `python3` instead of `python`):
    under `PreToolUse` in `~/.claude/settings.json`; each one ends in
    `--from-ai-builder-setup`.
 
+7. **Optional: remind agents to use names, not codes.** Ask first; skip it if
+   the person doesn't want it. **The person runs this, not Claude**, because it
+   writes `~/.claude/settings.json` and, if Codex is set up,
+   `~/.codex/hooks.json`. The rules already say to name things in words, but
+   one line in a long file is easily missed. This hook repeats it with each
+   message, so an agent says what a PR or an option is, not only its number. It
+   costs that one line of context each time:
+
+   ```powershell
+   python machine_setup.py names-hook
+   ```
+
+   Codex needs you to trust it, as in step 5. To turn it off, delete its entry
+   under `UserPromptSubmit` in each file; it ends in
+   `--from-ai-builder-setup-names`.
+
 Every step takes `--dry-run`, and every step is safe to run again.
 
 ### What works in each tool
@@ -187,6 +224,7 @@ Some of this only exists in one agent. A "No" means that tool doesn't get it.
 | Permission rules (`permissions`) | Yes | No |
 | Weekly update notice (`hook`) | Yes | Yes, once you trust it with `/hooks` in the CLI |
 | Check before each PR merge (`merge-hook`) | Yes | No |
+| Reminder to use names, not codes (`names-hook`) | Yes | Yes, once you trust it with `/hooks` in the CLI |
 | find-skills (shared agent skill) | Yes | Yes |
 | Matt Pocock's skills (Claude Code plugin) | Yes | No |
 | Impeccable (Claude Code plugin) | Yes | No |
@@ -230,6 +268,13 @@ python machine_setup.py update
    skipped. A skipped tool comes back only if its description in the catalog
    changes. `update --offer` runs just this step, and `update --offer
    --dry-run` lists the offers without asking.
+5. Offers an upgrade for each catalog tool that Homebrew, winget or npm says is
+   outdated, one question at a time. If you have a tool twice, say from npm and
+   winget, it goes by the copy that runs. A new major version is marked. Pinned
+   tools, and apps that update themselves, are left alone. A tool this session
+   is using is listed with its command for you to run later. A no holds until
+   that tool's next version. `update --upgrades` runs just this step, and also
+   asks again about the versions you said no to.
 
 **Changed your mind about a tool you said no to?** Run `fix` (or
 `fix --step NAME`): it offers everything that's missing, whatever you said
@@ -248,7 +293,7 @@ only offers to add the version line.
 
 **Coming from 1.4.0 or older?** Those releases' `update` stops after step 2,
 so once it has updated, run `python machine_setup.py update` again: on the
-latest release it goes straight to steps 3 and 4. From then on
+latest release it goes straight to steps 3 to 5. From then on
 the session-start hook's weekly line also says when anything here is older than the
 checkout, such as rules that releases before 1.3.1 didn't refresh.
 
@@ -277,20 +322,22 @@ one, and `docs:` for wording that changes nothing an agent does. Never use
 
 ## If Claude is running this setup
 
-These apply on both operating systems. Each guide adds its own details.
+These apply on every system. Each guide adds its own details.
 
 - **Install on the user's machine, never in Claude's cloud sandbox.** Every
   install and sign-in (`winget` or `brew`, `npm`, `gh auth login`,
   `git config`, the Claude Code installer, and so on) runs on the user's own
-  Windows PC or Mac, in their own terminal. A Claude session started from
+  computer, in their own terminal. A Claude session started from
   claude.ai, the phone app or the web runs in a Linux container in the cloud.
   Anything installed there vanishes with the container and changes nothing on
   the user's machine.
 - **Check where you are before the first install.** In a shell, `uname -s`
   must print `Darwin` (Mac) or `MINGW64_NT-...` (Windows, Git Bash). In
   PowerShell, `[Environment]::OSVersion.VersionString` must start with
-  `Microsoft Windows`. `Linux`, or a home folder like `/root` or `/home/user`,
-  means you're in the sandbox. Stop and don't install anything there. Reach
+  `Microsoft Windows`. If it says `Linux`, treat it as the sandbox unless the
+  user has said this is their own Linux machine. `CLAUDE_CODE_REMOTE` set to
+  `true`, or a home folder like `/root` or `/home/user`, means the sandbox
+  whatever they said. Stop there and don't install anything. Reach
   the machine instead: start a Remote Control session on it, or use a session
   opened in the desktop app on it. If neither is possible, give the user the
   commands to paste into their own terminal.
@@ -306,8 +353,9 @@ These apply on both operating systems. Each guide adds its own details.
   `update` in their own terminal. `--yes` updates the checkout,
   shows the rules change as a dry run (after a second yes, run the
   `rules --yes --plan ...` line it ends with; no line means no change),
-  lists anything else to redo, and lists tools to offer: ask the user about
-  those in chat. Give the user the commands marked as
+  lists anything else to redo, and lists tools to offer and upgrades: ask the
+  user about those in chat, and run an upgrade's line only after a yes to that
+  tool. Never run a bare `brew upgrade` or `winget upgrade --all`. Give the user the commands marked as
   theirs; don't run them.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
   apps to install rather than answering a script's prompts yourself. For the
@@ -316,6 +364,6 @@ These apply on both operating systems. Each guide adds its own details.
   line it ends with. If a file changed in between, that line writes nothing:
   show the new preview and ask again. Claude
   doesn't change its own Claude Code settings, even when asked:
-  `python machine_setup.py permissions`, `hook` and `merge-hook` are the
-  user's steps (Steps 4 to 6 above), and the runner refuses to write them
+  `python machine_setup.py permissions`, `hook`, `merge-hook` and `names-hook`
+  are the user's steps (Steps 4 to 7 above), and the runner refuses to write them
   from inside Claude Code.

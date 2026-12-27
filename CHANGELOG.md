@@ -5,6 +5,24 @@ release-please from the "Release note" section of each merged PR; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.7.0](https://github.com/strakerc/ai-builder-setup/compare/v1.6.0...v1.7.0) (2026-12-27)
+
+
+### Features
+
+* **hooks:** A new optional step, `names-hook`, reminds Claude Code and Codex with every message to call things by name instead of by number or code. ([054e9fd](https://github.com/strakerc/ai-builder-setup/commit/054e9fd1493f04a624276574dfdbee1246175219))
+* **rules:** The working rules now tell your agent to build pages that work without color cues and at phone, tablet and desktop widths, to keep private data out of PRs, and to ask again when a change you approved has changed since. ([a422be3](https://github.com/strakerc/ai-builder-setup/commit/a422be3a68851214019197a26840eb388d41dda1))
+* **setup:** There's now a Linux guide. The rules, permissions, hooks and `update` work there, though `check` and `fix` don't yet. ([054e9fd](https://github.com/strakerc/ai-builder-setup/commit/054e9fd1493f04a624276574dfdbee1246175219))
+* **update:** `update` now describes each change in plain language, and still shows notes you missed if you updated with `git pull`. ([51cdc53](https://github.com/strakerc/ai-builder-setup/commit/51cdc5316a65997e14fa85b5bc111316f5042267))
+* **update:** `update` now offers upgrades for your outdated tools, one question at a time, on Windows, Mac and Linux. ([054e9fd](https://github.com/strakerc/ai-builder-setup/commit/054e9fd1493f04a624276574dfdbee1246175219))
+
+
+### Bug Fixes
+
+* **rules:** Claude can now write only the rules change you were shown: if anything changed since the preview, it writes nothing and shows you the new one. ([fe28d39](https://github.com/strakerc/ai-builder-setup/commit/fe28d3980475c33d660787de51c5f3bd30bf0668))
+* **rules:** The working rules, skills and hooks now go to the folders `CLAUDE_CONFIG_DIR` and `CODEX_HOME` name, when you set them. ([fe28d39](https://github.com/strakerc/ai-builder-setup/commit/fe28d3980475c33d660787de51c5f3bd30bf0668))
+* **update:** On Linux, the commands `update` prints now start with `python3`, so you can copy them as they are. ([054e9fd](https://github.com/strakerc/ai-builder-setup/commit/054e9fd1493f04a624276574dfdbee1246175219))
+
 ## [1.6.0](https://github.com/strakerc/ai-builder-setup/compare/v1.5.1...v1.6.0) (2026-12-24)
 
 
