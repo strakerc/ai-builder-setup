@@ -26,7 +26,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from tools import claude_permissions, hook_entry
+from tools import agent_folders, claude_permissions, hook_entry
 
 REPO = Path(__file__).resolve().parent.parent
 MARKS = ("machine_setup.py", "update --notify")   # both appear in our hook's command
@@ -62,8 +62,7 @@ def codex_windows_command(python: str | None = None, repo: Path = REPO) -> str:
 
 
 def codex_path(home: Path | None = None) -> Path:
-    base = os.environ.get("CODEX_HOME") if home is None else None
-    return Path(base) / "hooks.json" if base else (home or Path.home()) / ".codex" / "hooks.json"
+    return agent_folders.codex_dir(home) / "hooks.json"
 
 
 def merge(settings: dict, hook: dict | str, extra: dict | None = None) -> tuple[dict, bool]:

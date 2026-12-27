@@ -22,7 +22,8 @@ adding a second one.
 Markers count only at the start of a line, so a marker quoted in the middle
 of a line (in backticks, say) is never taken for the block.
 
-Targets: ~/.claude/CLAUDE.md (Claude Code) and ~/.codex/AGENTS.md (Codex).
+Targets: ~/.claude/CLAUDE.md (Claude Code) and ~/.codex/AGENTS.md (Codex), or
+the folders CLAUDE_CONFIG_DIR and CODEX_HOME name (see agent_folders).
 A missing file is created. An existing file is backed up next to itself
 before any change, and keeps its line endings (CRLF or LF).
 
@@ -32,24 +33,28 @@ The skills in shared/skills/ go with the rules: each SKILL.md is copied to
 are installed and updated together, with the same show-and-ask step. Only
 SKILL.md is copied, and a skill removed from the repo isn't uninstalled.
 
-Before writing, it shows the change to each file and asks y/n. --yes skips
-the question (for when the person has already seen the --dry-run output and
-said yes); --dry-run shows the change and writes nothing.
+Before writing, it shows the change to each file and asks y/n. --dry-run shows
+the change, writes nothing, and ends with the command that writes exactly that
+change: --yes, which skips the question, with --plan and the change's id (see
+plan_id). With no id, or when anything it covers has changed since, --yes
+writes nothing.
 
-Run through the runner:  python machine_setup.py rules [--dry-run] [--yes]
+Run through the runner:  python machine_setup.py rules [--dry-run] [--yes --plan ID]
 """
 
 from __future__ import annotations
 
 import difflib
 import hashlib
+import json
+import os
 import re
 import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools import file_writes
+from tools import agent_folders, file_writes
 
 START = "<!-- machine-setup:rules:start -->"
 END = "<!-- machine-setup:rules:end -->"
@@ -64,8 +69,7 @@ SKILLS_DIR = REPO / "shared" / "skills"
 
 
 def default_targets(home: Path | None = None) -> list[Path]:
-    home = home or Path.home()
-    return [home / ".claude" / "CLAUDE.md", home / ".codex" / "AGENTS.md"]
+    return [agent_folders.claude_dir(home) / "CLAUDE.md", agent_folders.codex_dir(home) / "AGENTS.md"]
 
 
 def detect_newline(text: str) -> str:
@@ -274,9 +278,9 @@ def install(targets: list[Path] | None = None, rules: str | None = None,
 # ---------------------------------------------------------------- skills
 
 def skill_targets(home: Path | None = None, skills_dir: Path = SKILLS_DIR) -> list[tuple[Path, Path]]:
-    """(source SKILL.md, installed SKILL.md) for each skill and each agent."""
-    home = home or Path.home()
-    roots = [home / ".claude" / "skills", home / ".agents" / "skills"]
+    """(source SKILL.md, installed SKILL.md) for each skill and each agent.
+    Codex reads ~/.agents/skills wherever CODEX_HOME points."""
+    roots = [agent_folders.claude_dir(home) / "skills", (home or Path.home()) / ".agents" / "skills"]
     sources = sorted(skills_dir.glob("*/SKILL.md")) if skills_dir.is_dir() else []
     return [(src, root / src.parent.name / "SKILL.md") for root in roots for src in sources]
 
@@ -301,12 +305,14 @@ def skills_current(home: Path | None = None, skills_dir: Path = SKILLS_DIR) -> b
     return True
 
 
-def _real_path(dest: Path, home: Path) -> Path | None:
-    """Where a write to dest really lands, when a link or junction under home
-    sends it somewhere else; None when it lands where it says."""
+def _real_path(dest: Path) -> Path | None:
+    """Where a write to dest (<agent's folder>/skills/<name>/SKILL.md) really
+    lands, when that folder or something in it is a link or junction that sends
+    it somewhere else; None when it lands where it says."""
+    above = dest.parents[2].parent           # links above the agent's folder are the person's own layout
     try:
         real = dest.resolve()
-        expected = home.resolve() / dest.relative_to(home)
+        expected = above.resolve() / dest.relative_to(above)
     except (OSError, ValueError):
         return None
     return real if real != expected else None
@@ -316,7 +322,6 @@ def install_skills(home: Path | None = None, skills_dir: Path = SKILLS_DIR, dry_
                    yes: bool = False, inp=input, out=print) -> list[Path]:
     """Copy each skill's SKILL.md into place. Shows each change and asks first,
     like install(). Returns the paths that changed (or would change)."""
-    home = home or Path.home()
     targets = skill_targets(home, skills_dir)
     if not targets:
         out(f"[!!] No skills found in {skills_dir}. Is this a partial checkout? Nothing installed.")
@@ -328,7 +333,7 @@ def install_skills(home: Path | None = None, skills_dir: Path = SKILLS_DIR, dry_
         if old == new:
             out(f"[ok] {dest}: skill already up to date.")
             continue
-        real = _real_path(dest, home)
+        real = _real_path(dest)
         if real is not None:
             out(f"Note: {dest} is reached through a link; the write (and any backup) lands in {real}.")
         show_diff(real or dest, old, new, out)
@@ -351,3 +356,35 @@ def install_skills(home: Path | None = None, skills_dir: Path = SKILLS_DIR, dry_
     if dry_run and changed:
         out("Dry run: no skill was written.")
     return changed
+
+
+# ---------------------------------------------------------------- the approved change
+
+def plan_id(home: Path | None = None) -> str | None:
+    """An id for what the rules step would write now, or None when that's nothing.
+
+    It covers each file's real path, what's there and what would replace it. For a
+    rules file that's only the marked block, with LF line endings, as the preview
+    shows it: the person's own text around it can change without a new preview.
+    """
+    skills = skill_targets(home)
+    rules, version = RULES_FILE.read_text(encoding="utf-8"), checkout_version()
+    writes = []
+    for src, dest in skills:
+        old = read_text(dest)
+        new = skill_text(src, old)
+        if old != new:
+            writes.append([os.path.realpath(dest), old, new])
+    for path in default_targets(home):
+        try:
+            old = read_text(path)
+            block = find_block(old) if old is not None else None
+        except ValueError as e:
+            raise ValueError(f"Couldn't read the rules in {path}: {e}") from e
+        if block_state(old, rules, version) in ("current", "newer"):
+            continue
+        now = old[block.start:block.end].replace("\r\n", "\n") if block else None
+        writes.append([os.path.realpath(path), now, build_block(rules, "\n", version)])
+    if not writes or not skills:             # without skills in the checkout, the step leaves the rules alone
+        return None
+    return hashlib.sha256(json.dumps(writes).encode("utf-8")).hexdigest()[:12]

@@ -145,6 +145,7 @@ class CodexTests(unittest.TestCase):
     def test_codex_home_env_wins(self):
         import os
         from unittest import mock
+        (self.home / "ch").mkdir()
         with mock.patch.dict(os.environ, {"CODEX_HOME": str(self.home / "ch")}):
             self.assertEqual(sh.codex_path(), self.home / "ch" / "hooks.json")
 

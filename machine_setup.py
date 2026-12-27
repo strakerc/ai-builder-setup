@@ -12,6 +12,7 @@ needs Python 3.12+.
   python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets, shell or history
   python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md,
                                           and shared/skills/ into ~/.claude/skills and ~/.agents/skills
+                                          (--dry-run ends with the --yes line Claude runs after your yes)
   python machine_setup.py permissions     add Claude Code allow/ask/deny rules (run it yourself)
   python machine_setup.py update          show what's new since this version, ask, then update
   python machine_setup.py hook            add a Claude Code + Codex session-start check for new releases
@@ -20,7 +21,8 @@ needs Python 3.12+.
                                           (optional; run it yourself)
 
 --dry-run (before or after the subcommand) prints what would happen and
-changes nothing. On a Mac use python3.
+changes nothing. On a Mac use python3. If CLAUDE_CONFIG_DIR or CODEX_HOME is set,
+that folder is used instead of ~/.claude or ~/.codex.
 """
 
 from __future__ import annotations
@@ -46,8 +48,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
-from tools import (claude_permissions, declines, install_rules, merge_hook, releases,  # noqa: E402
-                   session_hook, terminal_default)
+from tools import (agent_folders, claude_permissions, declines, install_rules, machine_status,  # noqa: E402
+                   merge_hook, releases, session_hook, terminal_default)
 
 CATALOG = REPO / "catalog.toml"
 TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
@@ -292,8 +294,12 @@ class Probe:
         return self._uninstall
 
     def skill(self, name: str) -> bool:
-        home = Path.home()
-        return any((d / name).is_dir() for d in (home / ".claude" / "skills", home / ".agents" / "skills"))
+        roots = [Path.home() / ".agents"]
+        try:
+            roots.append(agent_folders.claude_dir())
+        except agent_folders.FolderError:
+            pass                             # machine_status reports it
+        return any((d / "skills" / name).is_dir() for d in roots)
 
 
 @dataclass
@@ -793,25 +799,46 @@ def offer_step(items: list[dict], os_name: str, choices: dict[str, dict], dry_ru
 
 # ---------------------------------------------------------------- main
 
-def rules_step(dry_run: bool = False, yes: bool = False) -> None:
+def rules_step(dry_run: bool = False, yes: bool = False, plan: str | None = None) -> int:
     """Install the skills, then the rules (showing each change and asking first),
-    and record the version.
+    and record the version. Returns an exit code.
+
+    yes writes only the change a dry run showed, so it needs that run's id as plan.
 
     Skills go first: the rules hand their merge and deploy steps to ship-pr, so
     slimmed rules without the skill would drop those safeguards. If any skill
     is declined or can't be written, the rules are left as they were."""
+    py = machine_status.PY
+    wanted = install_rules.plan_id()   # first: a folder that can't be known stops it before any write
+    if yes and not dry_run and wanted and plan != wanted:
+        if plan:
+            print("This isn't the change the person said yes to: a rules or skill file, or this checkout,")
+            print("has changed since that preview. Nothing was written.")
+        else:
+            print("rules --yes needs the id of the change the person said yes to, as --plan ID.")
+            print("Nothing was written.")
+        print(f"Claude: run {py} machine_setup.py rules --dry-run again, show the person the new preview,")
+        print("and only after they say yes run the line it ends with.")
+        return 1
     install_rules.install_skills(dry_run=dry_run, yes=yes)
     if not dry_run and not install_rules.skills_current():
         print("The skills aren't all installed, so the rules were left as they were:")
         print("they point at the skills. Run `python machine_setup.py rules` again to finish.")
-        return
+        return 1 if yes and wanted else 0
     install_rules.install(dry_run=dry_run, yes=yes)
+    if dry_run:
+        if wanted:
+            print(f"Claude: only after the person says yes to exactly this change, run: "
+                  f"{py} machine_setup.py rules --yes --plan {wanted}")
+        return 0
     # Record the version only when every file now holds these rules and skills (none declined).
-    if not dry_run and install_rules.all_current() and install_rules.skills_current():
-        try:
-            releases.record_rules_installed()
-        except OSError:
-            pass
+    if not (install_rules.all_current() and install_rules.skills_current()):
+        return 1 if yes else 0
+    try:
+        releases.record_rules_installed()
+    except OSError:
+        pass
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -829,7 +856,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--optional", action="store_true", help=argparse.SUPPRESS)  # old flag: every step runs now
     r = sub.add_parser("rules", parents=[common],
                        help="install shared/rules.md and shared/skills/ for Claude Code and Codex")
-    r.add_argument("--yes", action="store_true", help="write without asking (after a --dry-run was approved)")
+    r.add_argument("--yes", action="store_true", help="write without asking (after a --dry-run was approved; needs --plan)")
+    r.add_argument("--plan", metavar="ID", help="with --yes: the id of the change the dry run showed")
     sub.add_parser("permissions", parents=[common], help="add Claude Code permission rules (run it yourself)")
     u = sub.add_parser("update", parents=[common], help="show what's new, ask, then update this checkout")
     u.add_argument("--notify", action="store_true", help="only print one line if a newer release is out")
@@ -855,8 +883,11 @@ def main(argv: list[str] | None = None) -> int:
     if command == "update" and getattr(args, "notify", False):
         return releases.notify(dry_run=args.dry_run)
     if command == "rules":
-        rules_step(dry_run=args.dry_run, yes=getattr(args, "yes", False))
-        return 0
+        try:
+            return rules_step(dry_run=args.dry_run, yes=getattr(args, "yes", False), plan=getattr(args, "plan", None))
+        except ValueError as e:              # a folder that can't be known, or a rules file to fix by hand
+            print(e)
+            return 1
     if command == "update" and getattr(args, "status", False):
         return releases.status()
     if command == "update" and getattr(args, "offer", False):
@@ -876,9 +907,10 @@ def main(argv: list[str] | None = None) -> int:
     if command in ("hook", "merge-hook"):
         step = session_hook if command == "hook" else merge_hook
         try:
+            codex = session_hook.codex_path() if command == "hook" else None   # before Claude's is written
             step.apply(dry_run=args.dry_run, yes=getattr(args, "yes", False))
             if command == "hook":
-                session_hook.apply_codex(dry_run=args.dry_run, yes=getattr(args, "yes", False))
+                session_hook.apply_codex(codex, dry_run=args.dry_run, yes=getattr(args, "yes", False))
         except ValueError as e:
             print(e)
             return 1

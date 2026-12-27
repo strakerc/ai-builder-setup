@@ -260,8 +260,8 @@ def report(items: list[Todo], repo: Path, out=print) -> None:
         if t.after:
             out(f"      {t.after}")
     if any(not t.person and not t.failed for t in items):
-        out("Claude: run the rules step with --dry-run, show the person the change, and run it")
-        out("with --yes only after they say yes.")
+        out("Claude: run the rules step with --dry-run, show the person the change, and only after they")
+        out("say yes run the `rules --yes --plan ...` line it ends with.")
 
 
 def one_line(items: list[Todo], repo: Path) -> str:

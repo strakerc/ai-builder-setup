@@ -258,6 +258,7 @@ class StatusTests(unittest.TestCase):
         self.assertIn("Claude can run this after your yes", text)
         self.assertIn("you run this in your own terminal", text)
         self.assertIn("--dry-run", text)
+        self.assertIn("rules --yes --plan", text)
 
     def test_report_when_nothing_to_do(self):
         lines = []

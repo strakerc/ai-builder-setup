@@ -1,4 +1,5 @@
-"""Merge this repo's allow / ask / deny rules into ~/.claude/settings.json.
+"""Merge this repo's allow / ask / deny rules into ~/.claude/settings.json
+(or CLAUDE_CONFIG_DIR's, see agent_folders).
 
 Why: in auto mode Claude Code refuses some setup commands outright (a push to
 main, global installs) with no prompt to approve. Allow rules let those run;
@@ -20,6 +21,7 @@ import shutil
 import time
 from pathlib import Path
 
+from tools import agent_folders
 from tools.file_writes import retry_locked
 
 SHELL_TOOLS = ("Bash", "PowerShell")
@@ -120,7 +122,7 @@ def wanted_rules() -> dict[str, list[str]]:
 
 
 def default_path(home: Path | None = None) -> Path:
-    return (home or Path.home()) / ".claude" / "settings.json"
+    return agent_folders.claude_dir(home) / "settings.json"
 
 
 def merge(settings: dict, rules: dict[str, list[str]] | None = None) -> tuple[dict, dict[str, list[str]]]:

@@ -214,7 +214,8 @@ python machine_setup.py update
    checkout yourself with `git pull`, the next `update` still shows the notes
    you haven't seen.
 2. Runs the rules step, which shows any change to the working rules and
-   skills and asks again.
+   skills and asks again. If `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set, every
+   step uses that folder.
 3. Lists anything else on this machine that's now older than the checkout:
    the permission rules, the session-start hook (in Claude Code or Codex) and
    the merge hook. It only lists the ones this machine already has, each with
@@ -300,17 +301,20 @@ These apply on both operating systems. Each guide adds its own details.
 - **Updating.** When the session-start hook says a new release is out, run
   `python machine_setup.py update --dry-run`, show the user the notes, and
   run the `update --yes --to vX.Y.Z` line it prints only after they say yes,
-  so a release published in between isn't installed unseen. If `--yes` is
+  so a release published in between isn't installed unseen. If `update --yes` is
   refused, the checkout is 1.4.0 or older: ask the user to run plain
   `update` in their own terminal. `--yes` updates the checkout,
-  shows the rules change as a dry run (run `rules --yes` after a second yes),
+  shows the rules change as a dry run (after a second yes, run the
+  `rules --yes --plan ...` line it ends with; no line means no change),
   lists anything else to redo, and lists tools to offer: ask the user about
   those in chat. Give the user the commands marked as
   theirs; don't run them.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
   apps to install rather than answering a script's prompts yourself. For the
   rules step, run `python machine_setup.py rules --dry-run`, show the user
-  the change, and run `rules --yes` only after they say yes. Claude
+  the change, and only after they say yes run the `rules --yes --plan ...`
+  line it ends with. If a file changed in between, that line writes nothing:
+  show the new preview and ask again. Claude
   doesn't change its own Claude Code settings, even when asked:
   `python machine_setup.py permissions`, `hook` and `merge-hook` are the
   user's steps (Steps 4 to 6 above), and the runner refuses to write them
