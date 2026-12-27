@@ -61,14 +61,14 @@ def apply(claude: Path | None = None, codex: Path | None = None, dry_run: bool =
         entry = hook if isinstance(hook, dict) else {"type": "command", "command": hook, "timeout": 10}
         new, changed = session_hook.merge(old, entry, extra, event=EVENT, marks=(OWNER_MARK,), matcher=None)
         if changed:
-            writes.append((path, old, new, entry))
+            writes.append((path, old, new, entry, extra))
         else:
             out(f"[ok] {path} already has the names reminder. Nothing to change.")
-    for path, _old, _new, entry in writes:
+    for path, _old, _new, entry, extra in writes:
         out(f"Hook to add to {path}, run with each message you send:")
         out(f"  {hook_entry.show(entry)}")
-        if "commandWindows" in entry:
-            out(f"  (on Windows: {entry['commandWindows']})")
+        if extra:
+            out(f"  (on Windows: {extra['commandWindows']})")
     if writes:
         out(f'It gives the agent this line each time: "{REMINDER}"')
     if dry_run:
@@ -77,7 +77,7 @@ def apply(claude: Path | None = None, codex: Path | None = None, dry_run: bool =
     if writes and not yes and not ask_yes_no("Add it?", inp, out):
         out("  Left your settings as they were.")
         return
-    for path, old, new, _entry in writes:
+    for path, old, new, _entry, _extra in writes:
         said = out if path == claude else (lambda m: out(m.replace("Claude session", "Codex session")))
         if claude_permissions.write(path, new, said, expected=old) and path == codex:
             out("Codex skips new hooks until you trust them: run `codex` in a terminal (the Codex CLI, not the")

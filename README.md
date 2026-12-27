@@ -269,7 +269,8 @@ python machine_setup.py update
    changes. `update --offer` runs just this step, and `update --offer
    --dry-run` lists the offers without asking.
 5. Offers an upgrade for each catalog tool that Homebrew, winget or npm says is
-   outdated, one question at a time. A new major version is marked. Pinned
+   outdated, one question at a time. If you have a tool twice, say from npm and
+   winget, it goes by the copy that runs. A new major version is marked. Pinned
    tools, and apps that update themselves, are left alone. A tool this session
    is using is listed with its command for you to run later. A no holds until
    that tool's next version. `update --upgrades` runs just this step, and also

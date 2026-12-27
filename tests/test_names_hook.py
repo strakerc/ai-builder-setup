@@ -20,6 +20,7 @@ class NamesHookTests(HomeCase):
         code, text = self.main("names-hook")
         self.assertEqual(code, 0)
         self.assertIn(names_hook.REMINDER, text)
+        self.assertIn(f"(on Windows: {names_hook.codex_windows_command()})", text)
         self.main("names-hook")
         claude, codex = self.hooks(".claude/settings.json"), self.hooks(".codex/hooks.json")
         self.assertEqual((len(claude), len(codex)), (1, 1))

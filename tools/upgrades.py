@@ -150,8 +150,39 @@ def spec_for(item: dict, os_name: str) -> dict:
         return item.get(os_name, {})
     mac, windows = item.get("mac", {}), item.get("windows", {})
     package = npm_package(mac) or npm_package(windows)
-    return {**({"brew": mac["brew"]} if "brew" in mac else {}),
+    return {**({"detect_cmd": mac["detect_cmd"]} if "detect_cmd" in mac else {}),
+            **({"brew": mac["brew"]} if "brew" in mac else {}),
             **({"run": [f"npm install -g {package}"]} if package else {})}
+
+
+def npm_copy(path: str | None) -> str | None:
+    """The npm package that a command's file belongs to, or None if npm didn't install it."""
+    if not path:
+        return None
+    real = Path(path).resolve()
+    if "Cellar" in real.parts:       # Homebrew's own copy, which can hold npm packages inside
+        return None
+    text = str(real)
+    if real.suffix.lower() in (".cmd", ".ps1"):      # on Windows npm writes a small script, not a link
+        try:
+            text = real.read_text(encoding="utf-8", errors="replace")[:4000]
+        except OSError:
+            return None
+    m = re.search(r"node_modules[\\/]((?:@[\w.-]+[\\/])?[\w.-]+)[\\/]", text)
+    package = m[1].replace("\\", "/") if m else None
+    return None if package in ("npm", "corepack") else package       # these two start other tools
+
+
+def in_path_spec(spec: dict, os_name: str, which) -> dict:
+    """The spec for the copy that runs when the tool's command is typed. Someone can have
+    it from npm as well as winget or Homebrew, and upgrading the other copy changes nothing."""
+    package = npm_copy(which(spec["detect_cmd"][0])) if spec.get("detect_cmd") else None
+    if not package:
+        return spec
+    if package == npm_package(spec):
+        return {"run": spec["run"]}
+    npm = "npm.cmd" if os_name == "windows" else "npm"
+    return {"run": [f"{npm} install -g {package}"]}
 
 
 def outdated(specs: dict[str, dict], os_name: str, out=print, run=run_quiet, which=shutil.which,
@@ -230,7 +261,8 @@ def in_use(item: dict, env=None) -> str:
 
 def find(items: list[dict], os_name: str, out=print, run=run_quiet, which=shutil.which,
          refresh: bool = True, env=None) -> list[Upgrade]:
-    specs = {it["id"]: spec_for(it, os_name) for it in items if not it.get("self_updates")}
+    specs = {it["id"]: in_path_spec(spec_for(it, os_name), os_name, which)
+             for it in items if not it.get("self_updates")}
     found = outdated(specs, os_name, out, run, which, refresh)
     return [Upgrade(it, *found[it["id"]], in_use(it, env)) for it in items if it["id"] in found]
 

@@ -173,6 +173,22 @@ class StepTests(unittest.TestCase):
                             run=lambda cmd: self.fail(cmd), which=lambda n: "/mnt/c/npm" if n == "npm" else None)
         self.assertEqual(found, {})
 
+    def test_the_copy_that_runs_is_the_one_upgraded(self):
+        """Claude Code from both npm and winget: only the one first on PATH matters."""
+        with tempfile.TemporaryDirectory() as tmp:
+            shim = Path(tmp, "claude.cmd")
+            shim.write_text('"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" %*\n')
+            link = Path(tmp, "lib", "node_modules", "@openai", "codex", "bin", "codex.js")
+            corepack = Path(tmp, "lib", "node_modules", "corepack", "dist", "pnpm.js")
+            brew = Path(tmp, "Cellar", "mermaid-cli", "1", "lib", "node_modules", "@mermaid-js", "mermaid-cli", "cli.js")
+            exe = Path(tmp, "claude.exe")
+            for path, want in ((shim, "@anthropic-ai/claude-code"), (link, "@openai/codex"), (corepack, None),
+                               (brew, None), (exe, None)):
+                self.assertEqual(up.npm_copy(str(path)), want)
+            both = {"winget": "Anthropic.ClaudeCode", "detect_cmd": ["claude"]}
+            for first, want in ((shim, {"run": ["npm.cmd install -g @anthropic-ai/claude-code"]}), (exe, both)):
+                self.assertEqual(up.in_path_spec(both, "windows", lambda n, first=first: str(first)), want)
+
     def test_apps_that_update_themselves_are_left_alone(self):
         _, text = self.step([{**self.ITEMS[0], "self_updates": True}])
         self.assertIn("No upgrades to offer", text)
