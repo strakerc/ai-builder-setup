@@ -376,7 +376,7 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(asked, [])
         self.assertEqual(rel.local_version(self.repo), (1, 1, 0))
         self.assertEqual(calls, [["rules", "--dry-run"], ["update", "--status"]])
-        self.assertTrue(any("rules --yes" in l for l in lines))
+        self.assertTrue(any("rules --yes --plan" in l for l in lines))
 
     def test_update_yes_needs_the_approved_version(self):
         lines = []

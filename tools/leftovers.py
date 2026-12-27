@@ -19,7 +19,7 @@ import os
 import re
 from pathlib import Path
 
-from tools import claude_permissions, install_rules, machine_status, merge_hook, session_hook
+from tools import agent_folders, claude_permissions, install_rules, machine_status, merge_hook, session_hook
 
 RULES_TITLE = re.compile(r"^# Working rules[ \t]*\r?$", re.M)
 # One whole path to a file of this setup: absolute, or under ~, in the OS's own form.
@@ -46,8 +46,8 @@ def _plugin_skills(root: Path) -> set[str]:
     return names
 
 
-def doubled_skills(home: Path) -> list[str]:
-    claude = home / ".claude"
+def doubled_skills(home: Path | None) -> list[str]:
+    claude = agent_folders.claude_dir(home)
     enabled = _json(claude / "settings.json").get("enabledPlugins")
     plugins = _json(claude / "plugins" / "installed_plugins.json").get("plugins")
     if not isinstance(enabled, dict) or not isinstance(plugins, dict):
@@ -69,7 +69,7 @@ def doubled_skills(home: Path) -> list[str]:
     return found
 
 
-def stray_rules(home: Path) -> list[str]:
+def stray_rules(home: Path | None) -> list[str]:
     found = []
     for path in install_rules.default_targets(home):
         try:
@@ -91,7 +91,7 @@ def stray_rules(home: Path) -> list[str]:
     return found
 
 
-def dead_hooks(home: Path) -> list[str]:
+def dead_hooks(home: Path | None) -> list[str]:
     found = []
     for path in (claude_permissions.default_path(home), session_hook.codex_path(home)):
         hooks = _json(path).get("hooks")
@@ -118,12 +118,11 @@ def dead_hooks(home: Path) -> list[str]:
 
 def find(home: Path | None = None) -> list[str]:
     """One line for each leftover. A check that can't run is skipped: this is a courtesy."""
-    home = home or Path.home()
     found = []
     for check in (doubled_skills, stray_rules, dead_hooks):
         try:
             found += check(home)
-        except OSError:
+        except (OSError, agent_folders.FolderError):
             continue
     return found
 

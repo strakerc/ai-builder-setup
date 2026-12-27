@@ -412,7 +412,8 @@ def update(repo: Path = REPO, dry_run: bool = False, yes: bool = False, inp=inpu
             out(f"Claude: the rules preview didn't finish, so there's nothing to approve yet. Tell the person,")
             out(f"and once it's fixed run {py} machine_setup.py rules --dry-run and show them that.")
         else:
-            out(f"Claude: show the person this change, and after their yes run: {py} machine_setup.py rules --yes")
+            out("Claude: if the preview ends with a `rules --yes --plan ...` line, show the person the change")
+            out("and run that line only after they say yes. Without that line there's nothing to write.")
     out("")
     status_code = (show_status or (lambda: run_new_status(repo, out)))()
     out("")

@@ -275,7 +275,8 @@ class RulesStepTests(unittest.TestCase):
         from unittest import mock
         import machine_setup as ms
         calls = []
-        with mock.patch.object(ms.install_rules, "install_skills", lambda **_k: calls.append("skills")), \
+        with mock.patch.object(ms.install_rules, "plan_id", lambda: None), \
+                mock.patch.object(ms.install_rules, "install_skills", lambda **_k: calls.append("skills")), \
                 mock.patch.object(ms.install_rules, "skills_current", lambda: False), \
                 mock.patch.object(ms.install_rules, "install", lambda **_k: calls.append("rules")), \
                 mock.patch.object(ms.releases, "record_rules_installed", lambda: calls.append("record")), \
