@@ -6,7 +6,7 @@
 #
 #   sh ./setup.sh
 #
-# Kept ASCII-only and POSIX sh so it runs in macOS zsh/bash and Git Bash.
+# Kept ASCII-only and POSIX sh so it runs in macOS zsh/bash, Linux sh and Git Bash.
 
 os=$(uname -s 2>/dev/null || echo unknown)
 
@@ -30,10 +30,18 @@ case "$os" in
         exit 1
         ;;
     Linux)
-        echo "Wrong OS for setup.sh: this is Linux, which neither guide covers."
-        echo "If you are Claude, you may be in the cloud sandbox: stop and install nothing here."
-        echo "See \"If Claude is running this setup\" in README.md."
-        exit 1
+        if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
+            echo "This is Claude's cloud sandbox, not the person's machine: stop and install nothing here."
+            echo "See \"If Claude is running this setup\" in README.md."
+            exit 1
+        fi
+        echo "This is Linux. Follow linux/README.md: check and fix don't work here, the rest does."
+        echo "If you are Claude, first make sure this is the person's own machine."
+        echo ""
+        echo "Then, from the repo root, once Python 3.12+ is installed:"
+        echo "  python3 machine_setup.py rules"
+        echo "  python3 machine_setup.py permissions   # run this one yourself"
+        echo "  python3 machine_setup.py update        # later: see what's new and update"
         ;;
     *)
         echo "Could not tell which OS this is (uname -s said: $os)."

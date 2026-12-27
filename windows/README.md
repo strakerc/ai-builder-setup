@@ -502,6 +502,33 @@ Notes:
 
 ---
 
+### Updating later
+
+From the repo's root folder, in your own PowerShell 7 window:
+
+```powershell
+python machine_setup.py update --dry-run   # show what's new, change nothing
+python machine_setup.py update             # show it, ask, then update
+```
+
+It asks before it updates this folder, and again before it changes the rules.
+Then it lists any other step to run again, with the command for each, and
+offers tools you don't have yet, and upgrades for the ones that are outdated.
+
+- **`permissions`, `hook`, `merge-hook` and `names-hook` are yours to run.** Claude doesn't
+  change its own settings, so paste those commands into your own window.
+- **"This checkout has changes of its own":** you edited a file in the clone. Run
+  `git stash`, then `update` again.
+- **"Left it as it is. Run this again":** something else saved that file while you
+  were deciding. Nothing was overwritten, so run the command again.
+- **After you move to a new Python version,** such as 3.13 to 3.14, run `hook`,
+  `merge-hook` and `names-hook` again if you use them. Each hook starts the Python it was added
+  with, and a new version installs in a new folder.
+- **WSL is a separate machine to Claude Code,** with its own settings. Set it up
+  and update it from inside WSL, with [the Linux guide](../linux/README.md).
+
+---
+
 ## Read this first: there are two PowerShells
 
 Windows ships with **Windows PowerShell 5.1** (`powershell.exe`). Microsoft
