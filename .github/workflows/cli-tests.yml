@@ -1,0 +1,47 @@
+# Installs the newest Claude Code and Codex on Windows, Mac and Linux and checks
+# that each picks up the rules, skills and hooks this setup installs. A stand-in
+# answers in place of the model, so this needs no secrets, costs no usage and is
+# safe on pull requests from forks.
+#
+# Also runs weekly, because a new release of either tool can break this setup
+# with no change here.
+name: cli-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 15 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  cli-tests:
+    name: cli-tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - run: claude --version && codex --version
+        shell: bash
+      - run: python -m unittest discover -s cli_tests -t . -v
