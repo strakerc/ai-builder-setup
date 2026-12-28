@@ -250,4 +250,5 @@ hold even without it:
 - When the person asks you to merge a specific PR, that is the yes for that
   merge: if every check on it passed and nothing else `ship-pr` stops for came
   up, merge without asking again. A check that failed, is pending, was
-  cancelled or hasn't started still goes to them first.
+  cancelled or hasn't started still goes to them first, and so does an open
+  review thread, a request for changes or a missing required approval.
