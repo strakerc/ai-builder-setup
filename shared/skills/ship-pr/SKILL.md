@@ -22,6 +22,8 @@ where it differs. The checks before a merge are the ones never to skip.
   check whatever they answer, so there the way on is a fix or a wait. When the
   only pending check is a review bot such as CodeRabbit, say it may be
   rate-limited rather than failing.
+- An open review thread, a request for changes or a missing required approval
+  goes to the person first too, even when GitHub would let the merge through.
 - No checks at all isn't the same as all green. Checks take a minute or two to
   start after a push, so read them again. Merge with none only when the base
   requires none and the repo has no CI for PRs.
