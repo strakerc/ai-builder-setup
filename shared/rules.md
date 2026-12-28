@@ -247,3 +247,7 @@ hold even without it:
   it only after a yes. The one exception: rerunning, once, a failed job that
   only checks (build, tests, lint) when its log shows a flake. Say you did;
   `ship-pr` has the conditions.
+- When the person asks you to merge a specific PR, that is the yes for that
+  merge: if every check on it passed and nothing else `ship-pr` stops for came
+  up, merge without asking again. A check that failed, is pending, was
+  cancelled or hasn't started still goes to them first.
