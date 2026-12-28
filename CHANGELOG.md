@@ -5,6 +5,14 @@ release-please from the "Release note" section of each merged PR; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.7.1](https://github.com/strakerc/ai-builder-setup/compare/v1.7.0...v1.7.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **rules:** Asking for a specific PR to be merged now counts as the go-ahead when every check passed, in both Claude Code and Codex. ([30efa14](https://github.com/strakerc/ai-builder-setup/commit/30efa14563a7ad10cf2f0f4f04800de761296aca))
+* **update:** After an upgrade, `update` now tells you if an older copy of the tool is still the one that runs, and where it is. ([6df36b5](https://github.com/strakerc/ai-builder-setup/commit/6df36b5c0c9a475ffd5637e3e92808d277308de0))
+
 ## [1.7.0](https://github.com/strakerc/ai-builder-setup/compare/v1.6.0...v1.7.0) (2026-12-27)
 
 
