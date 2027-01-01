@@ -382,8 +382,9 @@ computer, from the repo's root folder:
 python machine_setup.py os
 ```
 
-Or get it from the Microsoft Store: search "ShareX" and click Get. The list
-counts that copy as installed too.
+That list is separate: `check` and `fix` leave it out. Or get ShareX from the
+Microsoft Store: search "ShareX" and click Get. The list counts that copy as
+installed too.
 
 The built-in Snipping Tool only captures what's on screen. For anything taller
 than one viewport — a long chat thread, a scrollable settings panel, a web page
@@ -506,21 +507,6 @@ Notes:
 > `fix --dry-run` prints, then run `fix` (or `fix --step ...`) with their answers.
 
 ---
-
-### Optional: TrafficMonitor and ShareX
-
-[TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) shows network
-speed, CPU and memory in the taskbar, and ShareX takes
-[scrolling screenshots](#sharex-scrolling-screenshots). They're in a separate
-list of apps for the computer itself, which `check` and `fix` leave out:
-
-```powershell
-python machine_setup.py os
-```
-
-TrafficMonitor starts as a small floating window. Right-click it and pick
-**Show Taskbar Window** to put the numbers in the taskbar. XMeters, a similar
-app, isn't offered because its meters didn't show on the Windows 11 taskbar.
 
 ### Updating later
 
