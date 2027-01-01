@@ -375,10 +375,15 @@ Reopen your terminal, then verify with `oh-my-posh --version`.
 
 ### ShareX (scrolling screenshots)
 
-Install manually from the Microsoft Store — search "ShareX" and click Get.
-(A `winget install ShareX.ShareX` package also exists if you'd rather script
-it, but the Store install is what this was verified against, and it's a
-one-off GUI install either way — nothing here needs to be repeatable.)
+Once Python is installed (above), pick it from the list of apps for your
+computer, from the repo's root folder:
+
+```powershell
+python machine_setup.py os
+```
+
+Or get it from the Microsoft Store: search "ShareX" and click Get. The list
+counts that copy as installed too.
 
 The built-in Snipping Tool only captures what's on screen. For anything taller
 than one viewport — a long chat thread, a scrollable settings panel, a web page
@@ -502,16 +507,17 @@ Notes:
 
 ---
 
-### Optional: XMeters
+### Optional: XMeters and ShareX
 
-XMeters shows CPU, memory, disk and network in the taskbar. It's in a separate
+XMeters shows CPU, memory, disk and network in the taskbar, and ShareX takes
+[scrolling screenshots](#sharex-scrolling-screenshots). They're in a separate
 list of apps for the computer itself, which `check` and `fix` leave out:
 
 ```powershell
 python machine_setup.py os
 ```
 
-Reports differ on whether its meters show on the normal Windows 11 taskbar. If
+Reports differ on whether XMeters' meters show on the normal Windows 11 taskbar. If
 they don't on yours, uninstall it.
 
 ### Updating later

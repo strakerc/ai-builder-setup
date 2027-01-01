@@ -86,7 +86,8 @@ Notes:
   screenshot toolbar (`cmd + shift + 5`, then Options). It overrides the
   BetterTouchTool setting.
 - **[Shottr](https://shottr.cc/)** (free) adds scrolling screenshots, for
-  when you need to give Claude a whole page of context.
+  when you need to give Claude a whole page of context. `python3
+  machine_setup.py os` offers it too.
 
 **Stop windows triggering Mission Control when you drag them to the top of
 the screen.** In System Settings, Desktop & Dock, turn off **Drag windows to

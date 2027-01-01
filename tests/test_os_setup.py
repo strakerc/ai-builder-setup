@@ -61,6 +61,12 @@ class OsSetupTests(unittest.TestCase):
         self.assertEqual(len(self.ran), 1)
         self.assertIn("Entropy6.XMeters", self.ran[0])
 
+    def test_each_system_has_a_screenshot_app(self):
+        self.assertIn("ShareX", self.run_os("windows", "none"))
+        self.assertIn("Shottr", self.run_os("mac", "none"))
+        self.run_os("windows", "2")
+        self.assertIn("ShareX.ShareX", self.ran[0])
+
     def test_dry_run_runs_nothing(self):
         self.assertIn("Would run", self.run_os("windows", "1", dry_run=True))
         self.assertEqual(self.ran, [])
