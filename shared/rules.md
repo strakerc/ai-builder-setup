@@ -104,8 +104,14 @@ These apply in every repo unless the repo's own instructions say otherwise.
   gh-stack extension).
 - Check that the branch has no open PR already
   (`gh pr list --head <branch> --state open`). One branch, one open PR.
-- Get the reviews under "Reviews" done, and their findings fixed, before you
-  open the PR. A CodeRabbit CLI pass, if you have it, goes last.
+- Review before any PR or push, by whichever of these fits the models the
+  person has. "Reviews" below says how to tell.
+  - **Models from both Anthropic and OpenAI:** the two reviews under "Reviews",
+    once each.
+  - **Models from one of them:** review locally, a correctness pass, then a
+    security pass (`/code-review`, then `/security-review`). Fix and repeat, up
+    to three rounds.
+  - Either way, a CodeRabbit CLI pass, if you have it, goes last.
 - Keep one clean commit until someone has reviewed it.
 - Open the PR ready for review, not as a draft, unless the repo says otherwise.
 - For anything that runs in a browser, test it in Chrome, Firefox and
@@ -152,22 +158,36 @@ A repo's own design system, supported browsers and screen sizes win.
 
 ## Reviews
 
-- Each PR gets one review by a model from another company than the one that
-  wrote it: OpenAI's model (`codex review`) for work Claude wrote, and the
-  latest Claude Opus for work Codex wrote.
-- A risky PR that Claude wrote also gets one fresh review by the latest Opus,
-  in a new session or subagent that had no part in the work. Risky means a
-  mistake could expose data, lock people out or lose something: sign-in,
-  permissions, privacy, uploads, payments, secrets, deletes or migrations.
-  When unsure, treat it as risky.
-- Ask each reviewer to look for bugs and security problems, and only to list
-  them. The agent that wrote the code checks each finding against the code
-  and fixes the real ones.
-- One review means one. Check the fixes yourself and run the tests; don't send
-  them back for another round unless the person asks.
-- If a review can't run, because the tool is missing, signed out or out of
-  usage, tell the person and let them choose to wait or go without. Never skip
-  it silently, or count another model's review in its place.
+- With models from both companies, each PR gets two reviews, in this order:
+  1. One by the second-highest tier model of the company whose model wrote the
+     code, at high effort, in a new session or subagent that had no part in the
+     work.
+  2. One by the other company's highest tier model, at high or medium effort.
+- The tiers, as of January 2027 (use the newest version of each):
+
+  | Company | Highest | Second-highest |
+  | --- | --- | --- |
+  | Anthropic | Claude Fable (`fable`) | Claude Opus (`opus`) |
+  | OpenAI | GPT Astra (`gpt-6.3-astra`) | GPT Sol (`gpt-6.2-sol`) |
+
+  `codex debug models` lists OpenAI's current ones. Run a review with
+  `claude -p --model <model> --effort <level>` and a prompt that names the
+  diff, or with
+  `codex review -c review_model=<model> --effort <level> --base <base>`.
+- To tell whether the person has both, run `claude auth status` and
+  `codex login status`. Both signed in means both. If one is missing or signed
+  out, ask the person once whether they have it, here or on another machine.
+  If they do, get it signed in or have the review run there. If they don't,
+  follow the rule for one company.
+- If a model is out of usage, tell the person when it resets, and wait: run
+  that review after the reset, and don't merge before it. If the person would
+  rather not wait, follow the rule for one company. Never skip a review
+  silently.
+- Ask both reviewers to look for bugs and security problems, and only to list
+  them. The agent that wrote the code checks each finding against the code and
+  fixes the real ones.
+- Each of the two runs once. Check the fixes yourself and run the tests; don't
+  send them back for another round unless the person asks.
 - Fix review findings on the same PR, in one push.
 - When a finding is wrong, reply on its thread and say why, rather than
   silently ignoring it.
