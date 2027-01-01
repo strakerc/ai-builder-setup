@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """machine_setup.py: check and set up a Windows PC or Mac for building with AI.
 
-Everything it knows about lives in catalog.toml. Standard library only;
-needs Python 3.12+.
+Everything it knows about lives in catalog.toml, and in os_catalog.toml for the
+`os` command. Standard library only; needs Python 3.12+.
 
   python machine_setup.py                 same as `check`
   python machine_setup.py check           report what's installed (changes nothing)
@@ -10,6 +10,8 @@ needs Python 3.12+.
                                           coding tools, optional extras, paid tools, secrets manager,
                                           default shell (Windows), shell history
   python machine_setup.py fix --step tools   only one step: core, tools, extras, paid, secrets, shell or history
+  python machine_setup.py os              pick apps for the computer itself, such as a system monitor
+                                          (optional and separate: nothing above lists or needs them)
   python machine_setup.py rules           write shared/rules.md into ~/.claude/CLAUDE.md and ~/.codex/AGENTS.md,
                                           and shared/skills/ into ~/.claude/skills and ~/.agents/skills
                                           (--dry-run ends with the --yes line Claude runs after your yes)
@@ -54,10 +56,12 @@ from tools import (agent_folders, claude_permissions, declines, install_rules, m
                    merge_hook, names_hook, releases, session_hook, terminal_default, upgrades)
 
 CATALOG = REPO / "catalog.toml"
+OS_CATALOG = REPO / "os_catalog.toml"   # the `os` command's own list
 TIERS = ("check", "core", "coding-tool", "optional", "optional-paid", "secrets", "default-shell",
          "shell-history")
 STEPS = {"core": "core", "tools": "coding-tool", "extras": "optional", "paid": "optional-paid",
          "secrets": "secrets", "shell": "default-shell", "history": "shell-history"}
+OS_TIERS = ("os-app",)   # os_catalog.toml's tiers: never part of `check`, `fix` or `update`
 PICK_ONE = ("secrets", "default-shell", "shell-history")   # tiers where `fix` asks for one option (or none)
 WINGET_FLAGS = "--exact --accept-package-agreements --accept-source-agreements"
 # What a catalog `requires` entry needs, and what to tell the person when it's missing.
@@ -91,7 +95,7 @@ def load_choices(path: Path = CATALOG) -> dict[str, dict]:
         return tomllib.load(f).get("choice", {})
 
 
-def validate_catalog(items: list[dict]) -> list[str]:
+def validate_catalog(items: list[dict], tiers: tuple[str, ...] = TIERS) -> list[str]:
     """Return a list of problems (empty when the catalog is fine)."""
     problems = []
     ids = set()
@@ -105,7 +109,7 @@ def validate_catalog(items: list[dict]) -> list[str]:
                 problems.append(f"{iid}: missing {key}")
         if not isinstance(it.get("self_updates", False), bool):
             problems.append(f"{iid}: self_updates must be true or false")
-        if it.get("tier") not in TIERS:
+        if it.get("tier") not in tiers:
             problems.append(f"{iid}: unknown tier {it.get('tier')!r}")
         for os_name in ("mac", "windows"):
             spec = it.get(os_name)
@@ -132,9 +136,10 @@ def validate_catalog(items: list[dict]) -> list[str]:
     return problems
 
 
-def validate_choices(choices: dict[str, dict], items: list[dict]) -> list[str]:
+def validate_choices(choices: dict[str, dict], items: list[dict],
+                     tiers: tuple[str, ...] = TIERS[1:]) -> list[str]:
     problems = []
-    for tier in TIERS[1:]:
+    for tier in tiers:
         ch = choices.get(tier)
         if not ch:
             problems.append(f"choice.{tier}: missing")
@@ -671,6 +676,24 @@ def fix(items: list[dict], os_name: str, args, inp=input, out=print,
         else "Done. Open a new terminal before using anything that was just installed.")
 
 
+def os_step(os_name: str, dry_run: bool = False, inp=input, out=print, probe: Probe | None = None) -> None:
+    """Offer the apps in os_catalog.toml that exist for this OS. A no isn't
+    remembered: nothing but this command ever offers them."""
+    probe = probe or Probe(os_name)
+    group = [it for it in load_catalog(OS_CATALOG) if it[os_name].get("status") != "n/a"]
+    statuses = {it["id"]: detect(it[os_name], probe) for it in group}
+    if dry_run:
+        out("Dry run: nothing will be installed.")
+    picked = pick_tools(group, statuses, inp, out, choice=load_choices(OS_CATALOG)["os-app"])
+    for it in picked:
+        install_picked(it, os_name, statuses, probe, dry_run, out, inp)
+    out("")
+    if not picked:
+        out("Nothing picked. Run `os` any time to come back to this.")
+    else:
+        out("Dry run finished. Nothing was installed." if dry_run else "Done.")
+
+
 # ---------------------------------------------------------------- update's offers
 
 def answers_only(inp, decided: dict):
@@ -858,6 +881,7 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--step", choices=list(STEPS), help="run only this step")
     f.add_argument("--tools", action="store_true", help=argparse.SUPPRESS)     # old flag: every step runs now
     f.add_argument("--optional", action="store_true", help=argparse.SUPPRESS)  # old flag: every step runs now
+    sub.add_parser("os", parents=[common], help="pick optional apps for the computer itself")
     r = sub.add_parser("rules", parents=[common],
                        help="install shared/rules.md and shared/skills/ for Claude Code and Codex")
     r.add_argument("--yes", action="store_true", help="write without asking (after a --dry-run was approved; needs --plan)")
@@ -883,7 +907,7 @@ def main(argv: list[str] | None = None) -> int:
     nh = sub.add_parser("names-hook", parents=[common],
                         help="add a reminder to use names, not codes, to each message (run it yourself)")
     nh.add_argument("--yes", action="store_true", help="write without asking")
-    sub.add_parser("validate", parents=[common], help="check catalog.toml for mistakes")
+    sub.add_parser("validate", parents=[common], help="check catalog.toml and os_catalog.toml for mistakes")
     args = parser.parse_args(argv)
     args.dry_run = getattr(args, "dry_run", False)
     command = args.command or "check"
@@ -951,10 +975,13 @@ def main(argv: list[str] | None = None) -> int:
 
     items = load_catalog()
     if command == "validate":
-        problems = validate_catalog(items) + validate_choices(load_choices(), items)
+        os_items = load_catalog(OS_CATALOG)
+        problems = (validate_catalog(items) + validate_choices(load_choices(), items)
+                    + validate_catalog(os_items, OS_TIERS)
+                    + validate_choices(load_choices(OS_CATALOG), os_items, OS_TIERS))
         for p in problems:
             print(p)
-        print(f"{len(items)} items, {len(problems)} problems.")
+        print(f"{len(items) + len(os_items)} items, {len(problems)} problems.")
         return 1 if problems else 0
 
     os_name = current_os()
@@ -972,6 +999,9 @@ def main(argv: list[str] | None = None) -> int:
         print("")
         releases.status()
         releases.notify(dry_run=args.dry_run, status=lambda _h: [], weekly=False)
+        return 0
+    if command == "os":
+        os_step(os_name, dry_run=args.dry_run)
         return 0
     fix(items, os_name, args, choices=load_choices())
     return 0

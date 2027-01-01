@@ -12,6 +12,7 @@ and a few files both of them use:
 | [`linux/`](linux/README.md) | What works on Linux, and how to update there. No tool installs yet |
 | [`machine_setup.py`](machine_setup.py) | The cross-OS setup runner (Python 3.12+, standard library only) |
 | [`catalog.toml`](catalog.toml) | Everything the runner checks and installs, with how to detect and install it on each OS |
+| [`os_catalog.toml`](os_catalog.toml) | The separate, optional list of apps for the computer itself (see [Optional: apps for your computer](#optional-apps-for-your-computer)) |
 | [`shared/`](shared/) | Files both guides use: [`rules.md`](shared/rules.md) (working rules for Claude and Codex), [`skills/`](shared/skills/) (skills installed with the rules), [`my_configs.vim`](shared/my_configs.vim) (Vim settings) and [`shortcuts.md`](shared/shortcuts.md) (the `u` to `uuuuu` shortcuts) |
 | [`LESSONS.md`](LESSONS.md) | Things that cost time once |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed in each release (see [Staying up to date](#staying-up-to-date)) |
@@ -47,6 +48,7 @@ See [Staying up to date](#staying-up-to-date) for more.
 | Type the commands in | PowerShell 7 | Terminal | Any terminal |
 | Python command | `python` | `python3` | `python3` |
 | `check` and `fix`: find and install tools | Yes | Yes | No |
+| `os`: optional apps for the computer | Yes | Yes | No |
 | `rules`, `permissions`, `hook`, `merge-hook`, `names-hook` | Yes | Yes | Yes |
 | `update` | Yes | Yes | Yes, without offers of new tools |
 | Upgrade offers in `update` | winget and npm | Homebrew and npm | Homebrew and npm |
@@ -213,6 +215,24 @@ From the repo's root folder (on a Mac or Linux, type `python3` instead of
 
 Every step takes `--dry-run`, and every step is safe to run again.
 
+### Optional: apps for your computer
+
+The steps above set up the computer for building with AI. This one is for the
+computer itself, and it's separate: run it with or without the rest. It lists
+the apps for your system and installs only the numbers you type:
+
+```powershell
+python machine_setup.py os
+```
+
+| System | Apps |
+|---|---|
+| Windows | TrafficMonitor (network speed in the taskbar, with CPU, memory and more if you turn them on, free), ShareX (scrolling screenshots, free) |
+| Mac | iStat Menus (system monitor, paid), BetterTouchTool (keyboard shortcuts, paid), Thaw (hides extra menu bar icons, free), Shottr (scrolling screenshots, free) |
+
+`check`, `fix` and `update` never list, offer or upgrade these. The list is
+[`os_catalog.toml`](os_catalog.toml).
+
 ### What works in each tool
 
 Some of this only exists in one agent. A "No" means that tool doesn't get it.
@@ -360,7 +380,7 @@ These apply on every system. Each guide adds its own details.
   tool. Never run a bare `brew upgrade` or `winget upgrade --all`. Give the user the commands marked as
   theirs; don't run them.
 - **Leave y/n prompts and permissions to the user.** Ask in chat which missing
-  apps to install rather than answering a script's prompts yourself. For the
+  apps to install (the same goes for `os`) rather than answering a script's prompts yourself. For the
   rules step, run `python machine_setup.py rules --dry-run`, show the user
   the change, and only after they say yes run the `rules --yes --plan ...`
   line it ends with. If a file changed in between, that line writes nothing:

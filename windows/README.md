@@ -375,10 +375,15 @@ Reopen your terminal, then verify with `oh-my-posh --version`.
 
 ### ShareX (scrolling screenshots)
 
-Install manually from the Microsoft Store — search "ShareX" and click Get.
-(A `winget install ShareX.ShareX` package also exists if you'd rather script
-it, but the Store install is what this was verified against, and it's a
-one-off GUI install either way — nothing here needs to be repeatable.)
+Once Python is installed (above), pick it from the list of apps for your
+computer, from the repo's root folder:
+
+```powershell
+python machine_setup.py os
+```
+
+Or get it from the Microsoft Store: search "ShareX" and click Get. The list
+counts that copy as installed too.
 
 The built-in Snipping Tool only captures what's on screen. For anything taller
 than one viewport — a long chat thread, a scrollable settings panel, a web page
@@ -501,6 +506,50 @@ Notes:
 > `fix --dry-run` prints, then run `fix` (or `fix --step ...`) with their answers.
 
 ---
+
+### Optional: TrafficMonitor and ShareX
+
+[TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) shows network
+speed in the taskbar, plus CPU, memory and more if you turn them on. ShareX takes
+[scrolling screenshots](#sharex-scrolling-screenshots). They're in a separate
+list of apps for the computer itself, which `check` and `fix` leave out:
+
+```powershell
+python machine_setup.py os
+```
+
+**TrafficMonitor isn't in the taskbar until you turn that on.** It opens as a
+small floating window:
+
+1. Open a new terminal and run `TrafficMonitor`. It may not be in the Start menu.
+2. Right-click the floating window and pick **Show Taskbar Window**. Network
+   speed is now in the taskbar.
+3. To add CPU, memory, GPU and disk, right-click the numbers in the taskbar and
+   pick **Display Settings**.
+4. It doesn't start with Windows until you turn that on in **Options > General
+   Settings**.
+
+Its settings are in one file, `config.ini`, kept either in
+`%APPDATA%\TrafficMonitor` or in the program's own folder. **Configuration and
+data files**, in the same General Settings, picks which.
+
+**To get Straker's look**, with CPU, memory, GPU and disk in the taskbar, use
+[`trafficmonitor.ini`](trafficmonitor.ini). It replaces all your TrafficMonitor
+settings, so this keeps a copy of yours as `config.ini.bak`. Start TrafficMonitor
+once, then right-click it and choose Exit. From the repo's root folder, run:
+
+```powershell
+$app = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\zhongyang219.TrafficMonitor.Lite_*" -Recurse -Filter TrafficMonitor.exe | Select-Object -First 1
+$settings = Join-Path $app.DirectoryName 'config.ini'
+if (Test-Path $settings) { Copy-Item $settings "$settings.bak" }
+Copy-Item windows\trafficmonitor.ini $settings
+```
+
+Then start it again. If nothing changed, your settings are in the AppData folder
+above, so copy the file there instead, as `config.ini`.
+
+XMeters, a similar app, isn't offered because its meters didn't show on the
+Windows 11 taskbar.
 
 ### Updating later
 

@@ -1,0 +1,100 @@
+# os_catalog.toml: everything `machine_setup.py os` offers.
+#
+# Apps and settings for the computer itself, not for building with AI. They're kept
+# apart from catalog.toml, so `check`, `fix` and `update` never list or offer them.
+# The fields are the same as in catalog.toml, which explains them.
+#
+# Names were checked on 2027-01-01: Homebrew names on formulae.brew.sh, the winget ids on
+# winstall.app and wingetly.io. Nothing here has been installed from this list on a real machine yet.
+
+[choice.os-app]
+title = "Apps for your computer"
+kind = "many"
+why = """Small apps that make the computer itself nicer to use. Agents don't need any of
+them, and nothing else in this setup depends on them, so 'none' is a fine answer."""
+
+[[item]]
+id = "istat-menus"
+name = "iStat Menus"
+tier = "os-app"
+self_updates = true
+blurb = "Shows CPU, memory, network and temperatures in the menu bar. Paid."
+[item.mac]
+cask = "istat-menus"
+detect_path = ["/Applications/iStat Menus.app"]
+manual = "To bring your settings from another Mac, export them there from iStat Menus' File menu, then import the file here from the same menu."
+[item.windows]
+status = "n/a"
+
+[[item]]
+id = "bettertouchtool"
+name = "BetterTouchTool"
+tier = "os-app"
+self_updates = true
+blurb = "Keyboard shortcuts for snapping windows, screenshots and more. Paid."
+[item.mac]
+cask = "bettertouchtool"
+detect_path = ["/Applications/BetterTouchTool.app"]
+manual = "Section 2 of the Mac guide has the shortcuts, and a settings file you can import to get them all at once. Only import presets you trust: they can run scripts."
+[item.windows]
+status = "n/a"
+
+[[item]]
+id = "thaw"
+name = "Thaw"
+tier = "os-app"
+self_updates = true
+blurb = "Hides extra menu bar icons, so none get lost behind the notch. Free; needs macOS 26 or newer."
+[item.mac]
+# Homebrew's own cask is Thaw 3, for macOS 27. Thaw 2, for macOS 26, is in the maker's tap.
+run = ['''v=$(sw_vers -productVersion | cut -d. -f1); if [ "$v" -ge 27 ]; then brew install --cask thaw; elif [ "$v" -eq 26 ]; then brew install --cask thaw-app/tap/thaw@2; else echo "Thaw needs macOS 26 or newer."; exit 1; fi''']
+detect_path = ["/Applications/Thaw.app"]
+[item.windows]
+status = "n/a"
+
+[[item]]
+id = "trafficmonitor"
+name = "TrafficMonitor (Lite)"
+tier = "os-app"
+blurb = "Shows network speed in the taskbar, including on Windows 11, and CPU, memory and more once you turn them on. Free."
+[item.mac]
+status = "n/a"
+[item.windows]
+# Not XMeters: tried on Windows 11 on 2026-12-31, its meters never showed in the taskbar.
+# Lite leaves out temperatures, so it needs no admin rights; the maker is dropping the other edition.
+winget = "zhongyang219.TrafficMonitor.Lite"
+detect_uninstall = ["TrafficMonitor (Lite)"]
+detect_path = ["%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*\\TrafficMonitor.exe", "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*\\*\\TrafficMonitor.exe"]
+manual = """TrafficMonitor isn't in the taskbar until you turn that on:
+    1. Open a new terminal and run: TrafficMonitor
+    2. A small floating window appears. Right-click it and pick Show Taskbar Window.
+    3. That shows only network speed. To add CPU, memory and more, right-click the numbers in the taskbar and pick Display Settings.
+    4. It doesn't start with Windows until you turn that on in Options > General Settings.
+  The Windows guide has a settings file with CPU, memory, GPU and disk already on."""
+
+[[item]]
+id = "sharex"
+name = "ShareX"
+tier = "os-app"
+blurb = "Takes screenshots, including scrolling ones of a whole page or chat. Free."
+[item.mac]
+status = "n/a"
+[item.windows]
+winget = "ShareX.ShareX"
+detect_path = ["%ProgramFiles%\\ShareX\\ShareX.exe"]
+# The Microsoft Store copy's name has the publisher's number in front.
+detect_appx = ["*ShareX.ShareX"]
+detect_uninstall = ["ShareX"]
+manual = "Open ShareX once from the Start menu to finish its setup. Scrolling screenshots are under Capture > Scrolling capture."
+
+[[item]]
+id = "shottr"
+name = "Shottr"
+tier = "os-app"
+blurb = "Takes screenshots, including scrolling ones of a whole page or chat. Free, and asks now and then if you'd like to pay."
+[item.mac]
+cask = "shottr"
+detect_path = ["/Applications/Shottr.app"]
+manual = "Open Shottr once and allow Screen Recording when macOS asks; it can't take screenshots without it."
+[item.windows]
+status = "n/a"
