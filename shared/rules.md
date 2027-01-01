@@ -43,7 +43,7 @@ These apply in every repo unless the repo's own instructions say otherwise.
     - **Manual:** what was done by hand, where, and as which account, or why
       there's nothing to try by hand.
     - **How to try it:** numbered steps a reviewer can follow.
-    - **Reviews:** which local reviews ran and what they changed.
+    - **Reviews:** which reviews ran, by which model, and what they changed.
 
     For a UI or other visible change, add labelled before and after
     screenshots, or a short video for a flow or motion (see "Screenshots and
@@ -104,9 +104,8 @@ These apply in every repo unless the repo's own instructions say otherwise.
   gh-stack extension).
 - Check that the branch has no open PR already
   (`gh pr list --head <branch> --state open`). One branch, one open PR.
-- Review locally before any PR or push: a correctness pass, then a security
-  pass (`/code-review`, then `/security-review`). Fix and repeat, up to three
-  rounds. A CodeRabbit CLI pass, if you have it, goes last.
+- Get the reviews under "Reviews" done, and their findings fixed, before you
+  open the PR. A CodeRabbit CLI pass, if you have it, goes last.
 - Keep one clean commit until someone has reviewed it.
 - Open the PR ready for review, not as a draft, unless the repo says otherwise.
 - For anything that runs in a browser, test it in Chrome, Firefox and
@@ -153,6 +152,22 @@ A repo's own design system, supported browsers and screen sizes win.
 
 ## Reviews
 
+- Each PR gets one review by a model from another company than the one that
+  wrote it: OpenAI's model (`codex review`) for work Claude wrote, and the
+  latest Claude Opus for work Codex wrote.
+- A risky PR that Claude wrote also gets one fresh review by the latest Opus,
+  in a new session or subagent that had no part in the work. Risky means a
+  mistake could expose data, lock people out or lose something: sign-in,
+  permissions, privacy, uploads, payments, secrets, deletes or migrations.
+  When unsure, treat it as risky.
+- Ask each reviewer to look for bugs and security problems, and only to list
+  them. The agent that wrote the code checks each finding against the code
+  and fixes the real ones.
+- One review means one. Check the fixes yourself and run the tests; don't send
+  them back for another round unless the person asks.
+- If a review can't run, because the tool is missing, signed out or out of
+  usage, tell the person and let them choose to wait or go without. Never skip
+  it silently, or count another model's review in its place.
 - Fix review findings on the same PR, in one push.
 - When a finding is wrong, reply on its thread and say why, rather than
   silently ignoring it.
