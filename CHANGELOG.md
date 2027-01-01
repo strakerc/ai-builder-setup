@@ -5,6 +5,16 @@ release-please from the "Release note" section of each merged PR; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.9.0](https://github.com/strakerc/ai-builder-setup/compare/v1.8.0...v1.9.0) (2027-01-01)
+
+
+### Features
+
+* **os:** A new, separate command, `machine_setup.py os`, offers optional apps for your computer: TrafficMonitor and ShareX on Windows; iStat Menus, BetterTouchTool, Thaw and Shottr on a Mac. ([33d7e78](https://github.com/strakerc/ai-builder-setup/commit/33d7e788922fa30155a4d9d38b9e11e5da832253))
+* **os:** The Mac guide now has a BetterTouchTool settings file you can import to get all its window, screenshot and lock shortcuts at once. ([33d7e78](https://github.com/strakerc/ai-builder-setup/commit/33d7e788922fa30155a4d9d38b9e11e5da832253))
+* **os:** The TrafficMonitor settings file uses the Cascadia Mono font, and the Windows guide says where to get it. ([f425410](https://github.com/strakerc/ai-builder-setup/commit/f425410ccff1e79da9bec8b580879d7e42070204))
+* **os:** The Windows guide now has a TrafficMonitor settings file that puts CPU, memory, GPU and disk in the taskbar. ([33d7e78](https://github.com/strakerc/ai-builder-setup/commit/33d7e788922fa30155a4d9d38b9e11e5da832253))
+
 ## [1.8.0](https://github.com/strakerc/ai-builder-setup/compare/v1.7.1...v1.8.0) (2027-01-01)
 
 
