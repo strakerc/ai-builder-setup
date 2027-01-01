@@ -510,7 +510,7 @@ Notes:
 ### Optional: TrafficMonitor and ShareX
 
 [TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) shows network
-speed, CPU and memory in the taskbar, and ShareX takes
+speed in the taskbar, plus CPU, memory and more if you turn them on. ShareX takes
 [scrolling screenshots](#sharex-scrolling-screenshots). They're in a separate
 list of apps for the computer itself, which `check` and `fix` leave out:
 
@@ -522,12 +522,17 @@ python machine_setup.py os
 small floating window:
 
 1. Open a new terminal and run `TrafficMonitor`. It may not be in the Start menu.
-2. Right-click the floating window and pick **Show Taskbar Window**. The numbers
-   are now in the taskbar.
-3. To have it start with Windows, turn that on in its settings.
+2. Right-click the floating window and pick **Show Taskbar Window**. Network
+   speed is now in the taskbar.
+3. To add CPU, memory, GPU and disk, right-click the numbers in the taskbar and
+   pick **Display Settings**.
+4. To have it start with Windows, turn that on in its settings.
 
-XMeters, a similar
-app, isn't offered because its meters didn't show on the Windows 11 taskbar.
+Its settings are in `%APPDATA%\TrafficMonitor\config.ini`, unless you've turned
+on portable mode.
+
+XMeters, a similar app, isn't offered because its meters didn't show on the
+Windows 11 taskbar.
 
 ### Updating later
 

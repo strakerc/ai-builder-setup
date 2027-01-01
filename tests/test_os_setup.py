@@ -68,7 +68,9 @@ class OsSetupTests(unittest.TestCase):
         self.assertIn("ShareX.ShareX", self.ran[0])
 
     def test_says_how_to_get_trafficmonitor_into_the_taskbar(self):
-        self.assertIn("Show Taskbar Window", self.run_os("windows", "1"))
+        output = self.run_os("windows", "1")
+        self.assertIn("Show Taskbar Window", output)
+        self.assertIn("Display Settings", output)   # CPU and memory are off until added there
 
     def test_dry_run_runs_nothing(self):
         self.assertIn("Would run", self.run_os("windows", "1", dry_run=True))

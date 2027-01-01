@@ -56,7 +56,7 @@ status = "n/a"
 id = "trafficmonitor"
 name = "TrafficMonitor (Lite)"
 tier = "os-app"
-blurb = "Shows network speed, CPU and memory in the taskbar, including on Windows 11, once you turn that on. Free."
+blurb = "Shows network speed in the taskbar, including on Windows 11, and CPU, memory and more once you turn them on. Free."
 [item.mac]
 status = "n/a"
 [item.windows]
@@ -68,7 +68,8 @@ detect_path = ["%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.Traffi
 manual = """TrafficMonitor isn't in the taskbar until you turn that on:
     1. Open a new terminal and run: TrafficMonitor
     2. A small floating window appears. Right-click it and pick Show Taskbar Window.
-    3. The numbers are now in the taskbar. To have it start with Windows, turn that on in its settings."""
+    3. That shows only network speed. To add CPU, memory and more, right-click the numbers in the taskbar and pick Display Settings.
+    4. To have it start with Windows, turn that on in its settings."""
 
 [[item]]
 id = "sharex"
