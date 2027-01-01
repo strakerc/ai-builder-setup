@@ -158,11 +158,14 @@ A repo's own design system, supported browsers and screen sizes win.
 
 ## Reviews
 
-- With models from both companies, each PR gets two reviews, in this order:
+- With models from both companies, each PR gets two reviews, one after
+  the other and never at the same time:
   1. One by the second-highest tier model of the company whose model wrote the
      code, at high effort, in a new session or subagent that had no part in the
-     work.
-  2. One by the other company's highest tier model, at high or medium effort.
+     work. Fix what it finds before starting the second, so that one doesn't
+     spend time on the same problems.
+  2. One of the fixed version by the other company's highest tier model, at
+     high or medium effort.
 - The tiers, as of January 2027 (use the newest version of each):
 
   | Company | Highest | Second-highest |
