@@ -227,7 +227,7 @@ python machine_setup.py os
 
 | System | Apps |
 |---|---|
-| Windows | XMeters (CPU, memory, disk and network in the taskbar; may not show on the normal Windows 11 taskbar), ShareX (scrolling screenshots, free) |
+| Windows | TrafficMonitor (network speed, CPU and memory in the taskbar, free), ShareX (scrolling screenshots, free) |
 | Mac | iStat Menus (system monitor, paid), BetterTouchTool (keyboard shortcuts, paid), Thaw (hides extra menu bar icons, free), Shottr (scrolling screenshots, free) |
 
 `check`, `fix` and `update` never list, offer or upgrade these. The list is

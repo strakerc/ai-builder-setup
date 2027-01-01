@@ -4,8 +4,8 @@
 # apart from catalog.toml, so `check`, `fix` and `update` never list or offer them.
 # The fields are the same as in catalog.toml, which explains them.
 #
-# Names were checked on 2027-01-01: Homebrew names on formulae.brew.sh, the winget id on
-# winstall.app. Nothing here has been installed from this list on a real machine yet.
+# Names were checked on 2027-01-01: Homebrew names on formulae.brew.sh, the winget ids on
+# winstall.app and wingetly.io. Nothing here has been installed from this list on a real machine yet.
 
 [choice.os-app]
 title = "Apps for your computer"
@@ -53,18 +53,21 @@ detect_path = ["/Applications/Thaw.app"]
 status = "n/a"
 
 [[item]]
-id = "xmeters"
-name = "XMeters"
+id = "trafficmonitor"
+name = "TrafficMonitor (Lite)"
 tier = "os-app"
-blurb = "Shows CPU, memory, disk and network in the taskbar. Free, with a paid Pro version. May not show on the normal Windows 11 taskbar."
+blurb = "Shows network speed, CPU and memory in the taskbar, including on Windows 11. Free."
 [item.mac]
 status = "n/a"
 [item.windows]
-winget = "Entropy6.XMeters"
-verified = false
-note = "Reports differ on whether its meters show on the normal Windows 11 taskbar; not yet tried there."
-detect_uninstall = ["XMeters"]
-manual = "Open XMeters once and check that its meters show in the taskbar. If they don't, uninstall it: winget uninstall --exact --id Entropy6.XMeters"
+# Not XMeters: tried on Windows 11 on 2026-12-31, its meters never showed in the taskbar.
+# Lite leaves out temperatures, so it needs no admin rights; the maker is dropping the other edition.
+winget = "zhongyang219.TrafficMonitor.Lite"
+detect_uninstall = ["TrafficMonitor (Lite)"]
+detect_path = ["%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*\\TrafficMonitor.exe", "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*\\*\\TrafficMonitor.exe"]
+manual = """Start it from PowerShell, since it may not be in the Start menu:
+    Get-ChildItem "$env:LOCALAPPDATA\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*" -Recurse -Filter TrafficMonitor.exe | Select-Object -First 1 | Invoke-Item
+  Then right-click its small window and pick Show Taskbar Window. Its settings can also start it with Windows."""
 
 [[item]]
 id = "sharex"

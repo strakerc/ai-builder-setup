@@ -507,9 +507,10 @@ Notes:
 
 ---
 
-### Optional: XMeters and ShareX
+### Optional: TrafficMonitor and ShareX
 
-XMeters shows CPU, memory, disk and network in the taskbar, and ShareX takes
+[TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) shows network
+speed, CPU and memory in the taskbar, and ShareX takes
 [scrolling screenshots](#sharex-scrolling-screenshots). They're in a separate
 list of apps for the computer itself, which `check` and `fix` leave out:
 
@@ -517,8 +518,9 @@ list of apps for the computer itself, which `check` and `fix` leave out:
 python machine_setup.py os
 ```
 
-Reports differ on whether XMeters' meters show on the normal Windows 11 taskbar. If
-they don't on yours, uninstall it.
+TrafficMonitor starts as a small floating window. Right-click it and pick
+**Show Taskbar Window** to put the numbers in the taskbar. XMeters, a similar
+app, isn't offered because its meters didn't show on the Windows 11 taskbar.
 
 ### Updating later
 
