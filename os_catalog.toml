@@ -69,7 +69,7 @@ manual = """TrafficMonitor isn't in the taskbar until you turn that on:
     1. Open a new terminal and run: TrafficMonitor
     2. A small floating window appears. Right-click it and pick Show Taskbar Window.
     3. That shows only network speed. To add CPU, memory and more, right-click the numbers in the taskbar and pick Display Settings.
-    4. To have it start with Windows, turn that on in its settings."""
+    4. It doesn't start with Windows until you turn that on in Options > General Settings."""
 
 [[item]]
 id = "sharex"

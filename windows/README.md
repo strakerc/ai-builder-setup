@@ -526,10 +526,12 @@ small floating window:
    speed is now in the taskbar.
 3. To add CPU, memory, GPU and disk, right-click the numbers in the taskbar and
    pick **Display Settings**.
-4. To have it start with Windows, turn that on in its settings.
+4. It doesn't start with Windows until you turn that on in **Options > General
+   Settings**.
 
-Its settings are in `%APPDATA%\TrafficMonitor\config.ini`, unless you've turned
-on portable mode.
+Its settings are in one file, `config.ini`, kept either in
+`%APPDATA%\TrafficMonitor` or in the program's own folder. **Configuration and
+data files**, in the same General Settings, picks which.
 
 XMeters, a similar app, isn't offered because its meters didn't show on the
 Windows 11 taskbar.
