@@ -35,7 +35,7 @@ blurb = "Keyboard shortcuts for snapping windows, screenshots and more. Paid."
 [item.mac]
 cask = "bettertouchtool"
 detect_path = ["/Applications/BetterTouchTool.app"]
-manual = "Set up the shortcuts in section 2 of the Mac guide, or import a preset you exported from another Mac. Only import presets you trust: they can run scripts."
+manual = "Section 2 of the Mac guide has the shortcuts, and a settings file you can import to get them all at once. Only import presets you trust: they can run scripts."
 [item.windows]
 status = "n/a"
 

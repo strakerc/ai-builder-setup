@@ -1,3 +1,5 @@
+import json
+import re
 import unittest
 
 import machine_setup as ms
@@ -39,6 +41,12 @@ class OsSetupTests(unittest.TestCase):
     def test_the_two_lists_stay_apart(self):
         self.assertFalse({it["id"] for it in self.items} & {it["id"] for it in ms.load_catalog()})
         self.assertFalse(set(ms.OS_TIERS) & (set(ms.TIERS) | set(ms.STEPS.values())))
+
+    def test_shared_settings_file_has_nothing_personal(self):
+        text = (ms.REPO / "mac" / "bettertouchtool.bttpreset").read_text(encoding="utf-8")
+        self.assertTrue(json.loads(text)["BTTPresetContent"][0]["BTTTriggers"])
+        self.assertEqual(set(re.findall(r"/Users/([^/]+)/", text)), {"YOUR_NAME"})
+        self.assertNotRegex(text, r"(?i)licen[sc]e|password|token|[\w.]+@[\w.]+|BTTNumberOfStarts")
 
     def test_lists_only_this_systems_apps(self):
         windows, mac = self.run_os("windows", "none"), self.run_os("mac", "none")

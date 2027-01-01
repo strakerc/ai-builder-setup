@@ -55,9 +55,28 @@ shortcuts:
 | Shortcut | Does | Windows equivalent |
 |---|---|---|
 | Option + Left / Right | Snap the window to the left / right half | Windows + Left / Right |
+| Option + Up | Make the window fill the screen | Windows + Up |
+| Option + Down | Put the window back to its old size | Windows + Down |
 | Option + L | Lock the screen | Windows + L |
-| Ctrl + E | Open the emoji picker | Windows + . |
+| Cmd + E | Open the emoji picker | Windows + . |
 | Option + S | Screenshot of a selected area | Windows + Shift + S |
+
+Or import them all at once. [`bettertouchtool.bttpreset`](bettertouchtool.bttpreset)
+has these shortcuts and the rest of Straker's BetterTouchTool settings, such as
+window snapping and trackpad options. **Importing it can change settings you
+already have**, so if you've used BetterTouchTool before, export your own preset
+first.
+
+1. From the repo's root folder, make a copy with your username in it, for the
+   folder screenshots are saved to:
+
+   ```zsh
+   sed "s/YOUR_NAME/$USER/g" mac/bettertouchtool.bttpreset > ~/Downloads/bettertouchtool.bttpreset
+   mkdir -p ~/Desktop/Screenshots ~/Pictures/Screenshots
+   ```
+
+2. In BetterTouchTool, open the presets menu, choose Import, and pick the
+   copy in Downloads.
 
 Notes:
 
