@@ -48,6 +48,13 @@ class OsSetupTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r"/Users/([^/]+)/", text)), {"YOUR_NAME"})
         self.assertNotRegex(text, r"(?i)licen[sc]e|password|token|[\w.]+@[\w.]+|BTTNumberOfStarts")
 
+    def test_shared_taskbar_settings_have_nothing_from_one_pc(self):
+        raw = (ms.REPO / "windows" / "trafficmonitor.ini").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf[general]\r\n"))   # as TrafficMonitor writes it
+        text = raw.decode("utf-8-sig")
+        self.assertIn("show_task_bar_wnd = true", text)
+        self.assertNotRegex(text, r"(?i)connection_name|position_[xy]|space_win11|\\Users\\|[\w.]+@[\w.]+")
+
     def test_lists_only_this_systems_apps(self):
         windows, mac = self.run_os("windows", "none"), self.run_os("mac", "none")
         self.assertIn("TrafficMonitor", windows)

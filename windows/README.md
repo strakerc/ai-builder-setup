@@ -533,6 +533,21 @@ Its settings are in one file, `config.ini`, kept either in
 `%APPDATA%\TrafficMonitor` or in the program's own folder. **Configuration and
 data files**, in the same General Settings, picks which.
 
+**To get Straker's look**, with CPU, memory, GPU and disk in the taskbar, use
+[`trafficmonitor.ini`](trafficmonitor.ini). It replaces all your TrafficMonitor
+settings, so this keeps a copy of yours as `config.ini.bak`. Start TrafficMonitor
+once, then right-click it and choose Exit. From the repo's root folder, run:
+
+```powershell
+$app = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\zhongyang219.TrafficMonitor.Lite_*" -Recurse -Filter TrafficMonitor.exe | Select-Object -First 1
+$settings = Join-Path $app.DirectoryName 'config.ini'
+if (Test-Path $settings) { Copy-Item $settings "$settings.bak" }
+Copy-Item windows\trafficmonitor.ini $settings
+```
+
+Then start it again. If nothing changed, your settings are in the AppData folder
+above, so copy the file there instead, as `config.ini`.
+
 XMeters, a similar app, isn't offered because its meters didn't show on the
 Windows 11 taskbar.
 
