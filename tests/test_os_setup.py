@@ -50,27 +50,32 @@ class OsSetupTests(unittest.TestCase):
 
     def test_lists_only_this_systems_apps(self):
         windows, mac = self.run_os("windows", "none"), self.run_os("mac", "none")
-        self.assertIn("ShareX", windows)
+        self.assertIn("TrafficMonitor", windows)
         self.assertNotIn("iStat Menus", windows)
         self.assertIn("iStat Menus", mac)
-        self.assertNotIn("ShareX", mac)
+        self.assertNotIn("TrafficMonitor", mac)
         self.assertEqual(self.ran, [])
 
     def test_installs_only_what_was_picked(self):
         self.run_os("windows", "1")
         self.assertEqual(len(self.ran), 1)
-        self.assertIn("ShareX.ShareX", self.ran[0])
+        self.assertIn("zhongyang219.TrafficMonitor.Lite", self.ran[0])
 
     def test_each_system_has_a_screenshot_app(self):
         self.assertIn("ShareX", self.run_os("windows", "none"))
         self.assertIn("Shottr", self.run_os("mac", "none"))
+        self.run_os("windows", "2")
+        self.assertIn("ShareX.ShareX", self.ran[0])
+
+    def test_says_how_to_get_trafficmonitor_into_the_taskbar(self):
+        self.assertIn("Show Taskbar Window", self.run_os("windows", "1"))
 
     def test_dry_run_runs_nothing(self):
         self.assertIn("Would run", self.run_os("windows", "1", dry_run=True))
         self.assertEqual(self.ran, [])
 
     def test_installed_app_is_not_installed_again(self):
-        self.assertIn("already installed", self.run_os("windows", "1", installed=["ShareX"]))
+        self.assertIn("already installed", self.run_os("windows", "1", installed=["TrafficMonitor (Lite)"]))
         self.assertEqual(self.ran, [])
 
 

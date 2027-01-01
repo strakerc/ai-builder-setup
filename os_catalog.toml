@@ -4,8 +4,8 @@
 # apart from catalog.toml, so `check`, `fix` and `update` never list or offer them.
 # The fields are the same as in catalog.toml, which explains them.
 #
-# Names were checked on 2027-01-01: Homebrew names on formulae.brew.sh, the winget id on
-# winstall.app. Nothing here has been installed from this list on a real machine yet.
+# Names were checked on 2027-01-01: Homebrew names on formulae.brew.sh, the winget ids on
+# winstall.app and wingetly.io. Nothing here has been installed from this list on a real machine yet.
 
 [choice.os-app]
 title = "Apps for your computer"
@@ -52,9 +52,23 @@ detect_path = ["/Applications/Thaw.app"]
 [item.windows]
 status = "n/a"
 
-# Windows has no taskbar system monitor here on purpose. Straker tried two on Windows 11
-# on 2026-12-31: XMeters' meters never showed, and TrafficMonitor
-# opens as a floating window (its taskbar view, off by default, wasn't tried).
+[[item]]
+id = "trafficmonitor"
+name = "TrafficMonitor (Lite)"
+tier = "os-app"
+blurb = "Shows network speed, CPU and memory in the taskbar, including on Windows 11, once you turn that on. Free."
+[item.mac]
+status = "n/a"
+[item.windows]
+# Not XMeters: tried on Windows 11 on 2026-12-31, its meters never showed in the taskbar.
+# Lite leaves out temperatures, so it needs no admin rights; the maker is dropping the other edition.
+winget = "zhongyang219.TrafficMonitor.Lite"
+detect_uninstall = ["TrafficMonitor (Lite)"]
+detect_path = ["%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*\\TrafficMonitor.exe", "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\zhongyang219.TrafficMonitor.Lite_*\\*\\TrafficMonitor.exe"]
+manual = """TrafficMonitor isn't in the taskbar until you turn that on:
+    1. Open a new terminal and run: TrafficMonitor
+    2. A small floating window appears. Right-click it and pick Show Taskbar Window.
+    3. The numbers are now in the taskbar. To have it start with Windows, turn that on in its settings."""
 
 [[item]]
 id = "sharex"
