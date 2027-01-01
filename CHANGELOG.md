@@ -5,6 +5,13 @@ release-please from the "Release note" section of each merged PR; run
 `python machine_setup.py update` to see what changed since your version and
 update.
 
+## [1.8.0](https://github.com/strakerc/ai-builder-setup/compare/v1.7.1...v1.8.0) (2027-01-01)
+
+
+### Features
+
+* **rules:** If you have models from both Anthropic and OpenAI, each PR now gets one review from each company's model; with only one company's, the review rule is unchanged. ([b49c72f](https://github.com/strakerc/ai-builder-setup/commit/b49c72fd8ee4477d2d639112e24b1b09f5faad08))
+
 ## [1.7.1](https://github.com/strakerc/ai-builder-setup/compare/v1.7.0...v1.7.1) (2026-12-28)
 
 
