@@ -43,7 +43,7 @@ These apply in every repo unless the repo's own instructions say otherwise.
     - **Manual:** what was done by hand, where, and as which account, or why
       there's nothing to try by hand.
     - **How to try it:** numbered steps a reviewer can follow.
-    - **Reviews:** which local reviews ran and what they changed.
+    - **Reviews:** which reviews ran, by which model, and what they changed.
 
     For a UI or other visible change, add labelled before and after
     screenshots, or a short video for a flow or motion (see "Screenshots and
@@ -104,9 +104,14 @@ These apply in every repo unless the repo's own instructions say otherwise.
   gh-stack extension).
 - Check that the branch has no open PR already
   (`gh pr list --head <branch> --state open`). One branch, one open PR.
-- Review locally before any PR or push: a correctness pass, then a security
-  pass (`/code-review`, then `/security-review`). Fix and repeat, up to three
-  rounds. A CodeRabbit CLI pass, if you have it, goes last.
+- Review before any PR or push, by whichever of these fits the models the
+  person has. "Reviews" below says how to tell.
+  - **Models from both Anthropic and OpenAI:** the two reviews under "Reviews",
+    once each.
+  - **Models from one of them:** review locally, a correctness pass, then a
+    security pass (`/code-review`, then `/security-review`). Fix and repeat, up
+    to three rounds.
+  - Either way, a CodeRabbit CLI pass, if you have it, goes last.
 - Keep one clean commit until someone has reviewed it.
 - Open the PR ready for review, not as a draft, unless the repo says otherwise.
 - For anything that runs in a browser, test it in Chrome, Firefox and
@@ -153,6 +158,39 @@ A repo's own design system, supported browsers and screen sizes win.
 
 ## Reviews
 
+- With models from both companies, each PR gets two reviews, one after
+  the other and never at the same time:
+  1. One by the second-highest tier model of the company whose model wrote the
+     code, at high effort, in a new session or subagent that had no part in the
+     work. Fix what it finds before starting the second, so that one doesn't
+     spend time on the same problems.
+  2. One of the fixed version by the other company's highest tier model, at
+     high or medium effort.
+- The tiers, as of January 2027 (use the newest version of each):
+
+  | Company | Highest | Second-highest |
+  | --- | --- | --- |
+  | Anthropic | Claude Fable (`fable`) | Claude Opus (`opus`) |
+  | OpenAI | GPT Astra (`gpt-6.3-astra`) | GPT Sol (`gpt-6.2-sol`) |
+
+  `codex debug models` lists OpenAI's current ones. Run a review with
+  `claude -p --model <model> --effort <level>` and a prompt that names the
+  diff, or with
+  `codex review -c review_model=<model> --effort <level> --base <base>`.
+- To tell whether the person has both, run `claude auth status` and
+  `codex login status`. Both signed in means both. If one is missing or signed
+  out, ask the person once whether they have it, here or on another machine.
+  If they do, get it signed in or have the review run there. If they don't,
+  follow the rule for one company.
+- If a model is out of usage, tell the person when it resets, and wait: run
+  that review after the reset, and don't merge before it. If the person would
+  rather not wait, follow the rule for one company. Never skip a review
+  silently.
+- Ask both reviewers to look for bugs and security problems, and only to list
+  them. The agent that wrote the code checks each finding against the code and
+  fixes the real ones.
+- Each of the two runs once. Check the fixes yourself and run the tests; don't
+  send them back for another round unless the person asks.
 - Fix review findings on the same PR, in one push.
 - When a finding is wrong, reply on its thread and say why, rather than
   silently ignoring it.
