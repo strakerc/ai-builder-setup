@@ -502,6 +502,18 @@ Notes:
 
 ---
 
+### Optional: XMeters
+
+XMeters shows CPU, memory, disk and network in the taskbar. It's in a separate
+list of apps for the computer itself, which `check` and `fix` leave out:
+
+```powershell
+python machine_setup.py os
+```
+
+Reports differ on whether its meters show on the normal Windows 11 taskbar. If
+they don't on yours, uninstall it.
+
 ### Updating later
 
 From the repo's root folder, in your own PowerShell 7 window:

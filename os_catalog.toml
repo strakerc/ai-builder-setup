@@ -1,0 +1,67 @@
+# os_catalog.toml: everything `machine_setup.py os` offers.
+#
+# Apps and settings for the computer itself, not for building with AI. They're kept
+# apart from catalog.toml, so `check`, `fix` and `update` never list or offer them.
+# The fields are the same as in catalog.toml, which explains them.
+#
+# Names were checked on 2027-01-01: Homebrew names on formulae.brew.sh, the winget id on
+# winstall.app. Nothing here has been installed from this list on a real machine yet.
+
+[choice.os-app]
+title = "Apps for your computer"
+kind = "many"
+why = """Small apps that make the computer itself nicer to use. Agents don't need any of
+them, and nothing else in this setup depends on them, so 'none' is a fine answer."""
+
+[[item]]
+id = "istat-menus"
+name = "iStat Menus"
+tier = "os-app"
+self_updates = true
+blurb = "Shows CPU, memory, network and temperatures in the menu bar. Paid."
+[item.mac]
+cask = "istat-menus"
+detect_path = ["/Applications/iStat Menus.app"]
+manual = "To bring your settings from another Mac, export them there from iStat Menus' File menu, then import the file here from the same menu."
+[item.windows]
+status = "n/a"
+
+[[item]]
+id = "bettertouchtool"
+name = "BetterTouchTool"
+tier = "os-app"
+self_updates = true
+blurb = "Keyboard shortcuts for snapping windows, screenshots and more. Paid."
+[item.mac]
+cask = "bettertouchtool"
+detect_path = ["/Applications/BetterTouchTool.app"]
+manual = "Set up the shortcuts in section 2 of the Mac guide, or import a preset you exported from another Mac. Only import presets you trust: they can run scripts."
+[item.windows]
+status = "n/a"
+
+[[item]]
+id = "thaw"
+name = "Thaw"
+tier = "os-app"
+self_updates = true
+blurb = "Hides extra menu bar icons, so none get lost behind the notch. Free; needs macOS 26 or newer."
+[item.mac]
+# Homebrew's own cask is Thaw 3, for macOS 27. Thaw 2, for macOS 26, is in the maker's tap.
+run = ['''v=$(sw_vers -productVersion | cut -d. -f1); if [ "$v" -ge 27 ]; then brew install --cask thaw; elif [ "$v" -eq 26 ]; then brew install --cask thaw-app/tap/thaw@2; else echo "Thaw needs macOS 26 or newer."; exit 1; fi''']
+detect_path = ["/Applications/Thaw.app"]
+[item.windows]
+status = "n/a"
+
+[[item]]
+id = "xmeters"
+name = "XMeters"
+tier = "os-app"
+blurb = "Shows CPU, memory, disk and network in the taskbar. Free, with a paid Pro version. May not show on the normal Windows 11 taskbar."
+[item.mac]
+status = "n/a"
+[item.windows]
+winget = "Entropy6.XMeters"
+verified = false
+note = "Reports differ on whether its meters show on the normal Windows 11 taskbar; not yet tried there."
+detect_uninstall = ["XMeters"]
+manual = "Open XMeters once and check that its meters show in the taskbar. If they don't, uninstall it: winget uninstall --exact --id Entropy6.XMeters"

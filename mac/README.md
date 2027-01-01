@@ -48,7 +48,9 @@ Open Spotlight, search **Keyboard**, and open the Keyboard settings.
 
 macOS has window snapping but no good keyboard shortcuts for it.
 **[BetterTouchTool](https://folivora.ai/)** fills the gap (it's paid; the
-lifetime licence really is lifetime). Set up these shortcuts:
+lifetime licence really is lifetime). `python3 machine_setup.py os`, from the
+repo's root folder, can install it once sections 5 and 6 are done. Set up these
+shortcuts:
 
 | Shortcut | Does | Windows equivalent |
 |---|---|---|
@@ -76,8 +78,11 @@ on a gesture, put it on a Hot Corner (same panel, Hot Corners).
 
 On a MacBook with a notch, menu bar icons that don't fit don't move left:
 they disappear behind the notch. Fix it with a menu bar manager (for example
-[Ice](https://github.com/jordanbaird/Ice), free, or Bartender, paid) that
-tucks the extras into a drop-down. Any of them works; pick one.
+[Thaw](https://github.com/thaw-app/Thaw) or
+[Ice](https://github.com/jordanbaird/Ice), both free, or Bartender, paid) that
+tucks the extras away. Pick one. `python3 machine_setup.py os` offers
+Thaw, which needs macOS 26 or newer, and iStat Menus, which shows CPU, memory
+and network in the menu bar.
 
 ## 4. Terminal, Oh My Zsh and `~/.zshrc`
 
