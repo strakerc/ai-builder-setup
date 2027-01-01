@@ -53,6 +53,7 @@ class OsSetupTests(unittest.TestCase):
         self.assertTrue(raw.startswith(b"\xef\xbb\xbf[general]\r\n"))   # as TrafficMonitor writes it
         text = raw.decode("utf-8-sig")
         self.assertIn("show_task_bar_wnd = true", text)
+        self.assertIn("font_name = Cascadia Mono\r\n", text)
         self.assertNotRegex(text, r"(?i)connection_name|position_[xy]|space_win11|\\Users\\|[\w.]+@[\w.]+")
 
     def test_lists_only_this_systems_apps(self):

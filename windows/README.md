@@ -548,6 +548,11 @@ Copy-Item windows\trafficmonitor.ini $settings
 Then start it again. If nothing changed, your settings are in the AppData folder
 above, so copy the file there instead, as `config.ini`.
 
+The numbers use the Cascadia Mono font, which comes with Windows 11. If your PC
+doesn't have it, which can happen on Windows 10, get it from
+[Microsoft's Cascadia Code releases](https://github.com/microsoft/cascadia-code/releases),
+or pick another font in TrafficMonitor's Taskbar Window Settings.
+
 XMeters, a similar app, isn't offered because its meters didn't show on the
 Windows 11 taskbar.
 
